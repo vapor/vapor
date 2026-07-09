@@ -587,6 +587,73 @@ class ValidationTests: XCTestCase {
         XCTAssertEqual(error?.description, "key custom description")
     }
 
+    // https://github.com/vapor/vapor/issues/1819
+    func testGH1819() throws {
+        struct Item: Codable, Sendable, Validatable {
+            var locationDescription: String?
+            var locationPhotoURL: String?
+
+            static func validations(_ validations: inout Validations) {
+                validations.add(
+                    "location",
+                    validating: Self.self,
+                    is: .custom("contains a location description or photo URL") { item in
+                        item.locationDescription != nil || item.locationPhotoURL != nil
+                    },
+                    customFailureDescription: "Must provide either a photo or a description of the location"
+                )
+                validations.add(
+                    "locationDescription",
+                    as: String.self,
+                    is: .count(10...),
+                    required: false
+                )
+            }
+        }
+
+        XCTAssertThrowsError(try Item.validate(json: "{}")) { error in
+            let error = error as? ValidationsError
+            XCTAssertEqual(error?.failures.map(\.key), ["location"])
+            XCTAssertEqual(error?.description, "Must provide either a photo or a description of the location")
+        }
+
+        XCTAssertThrowsError(try Item.validate(json: #"{"locationDescription":null,"locationPhotoURL":null}"#)) { error in
+            XCTAssertEqual((error as? ValidationsError)?.failures.map(\.key), ["location"])
+        }
+
+        XCTAssertNoThrow(try Item.validate(json: #"{"locationDescription":"At the town square"}"#))
+        XCTAssertNoThrow(try Item.validate(
+            json: #"{"locationDescription":null,"locationPhotoURL":"https://example.com/location.jpg"}"#
+        ))
+        XCTAssertNoThrow(try Item.validate(
+            json: #"{"locationDescription":"At the town square","locationPhotoURL":"https://example.com/location.jpg"}"#
+        ))
+
+        XCTAssertThrowsError(try Item.validate(json: #"{"locationDescription":"Short"}"#)) { error in
+            XCTAssertEqual((error as? ValidationsError)?.failures.map(\.key), ["locationDescription"])
+        }
+
+        XCTAssertNoThrow(try Item.validate(query: "https://example.com/items?locationDescription=At%20the%20town%20square"))
+        XCTAssertThrowsError(try Item.validate(query: "https://example.com/items")) { error in
+            XCTAssertEqual((error as? ValidationsError)?.failures.map(\.key), ["location"])
+        }
+    }
+
+    func testMultiPropertyValidationWithExistingKey() throws {
+        struct Bounds: Decodable, Sendable {
+            let start: Int
+            let end: Int
+        }
+
+        var validations = Validations()
+        validations.add("end", validating: Bounds.self, is: .custom("follows start") { $0.end > $0.start })
+
+        XCTAssertNil(try validations.validate(json: #"{"start":1,"end":2}"#).error)
+        let error = try validations.validate(json: #"{"start":1,"end":"invalid"}"#).error
+        XCTAssertEqual(error?.failures.map(\.key), ["end"])
+        XCTAssertTrue(error?.failures.first?.result is ValidatorResults.TypeMismatch)
+    }
+
     func testDoubleNegationIsAvoided() throws {
         var validations = Validations()
         validations.add("key", as: String.self, is: !.empty)
