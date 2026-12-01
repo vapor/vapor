@@ -161,7 +161,7 @@ package final class RequestBodyStream: Sendable {
         var spare: UniqueArray<UInt8>? = consume chunk
         self.state.withLock { state in
             state.reader = box.take()
-            spare?.removeAll(keepingCapacity: true)
+            spare?.removeAll()
             state.chunk = spare.take()
             if finished { state.finished = true }
             if failed { state.failed = true }
