@@ -1194,9 +1194,7 @@ struct StreamingBodyTests {
         }
     }
 
-    @Test(
-        "Server closes the connection when the client asks for Connection: close", .timeLimit(.minutes(1)),
-        .bug("https://github.com/swift-server/swift-http-server/issues/119"))
+    @Test("Server closes the connection when the client asks for Connection: close", .timeLimit(.minutes(1)))
     func testConnectionCloseIsHonoured() async throws {
         try await withApp { app in
             app.serverConfiguration.address = .hostname("127.0.0.1", port: 0)
@@ -1217,19 +1215,14 @@ struct StreamingBodyTests {
                 let exchange = try await rawExchange(
                     port: port,
                     path: "/hello",
-                    extraHeaders: "Connection: close\r\n")
+                    extraHeaders: "Connection: close\r\n",
+                    quiet: nil)
                 #expect(exchange.bytes.contains("hi"))
 
                 // RFC 9112 § 9.6: a server that receives `Connection: close` must close the
-                // connection once the response is sent, and should echo the header back. Today the
-                // connection is left open until the 30s read-header timeout reaps it.
-                #warning(
-                    "swift-http-server#119: the request's `Connection` header is never read, so `Connection: close` is ignored — drop this `withKnownIssue` when the upstream fix lands"
-                )
-                withKnownIssue("the connection is left open after the response") {
-                    #expect(exchange.serverClosed)
-                    #expect(exchange.bytes.lowercased().contains("connection: close"))
-                }
+                // connection once the response is sent, and should echo the header back.
+                #expect(exchange.serverClosed)
+                #expect(exchange.bytes.lowercased().contains("connection: close"))
 
                 await group.triggerGracefulShutdown()
                 try await tg.waitForAll()
