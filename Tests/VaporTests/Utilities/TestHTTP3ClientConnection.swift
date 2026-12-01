@@ -8,93 +8,182 @@ import NIOHTTPTypes
 import NIOPosix
 import NIOQUIC
 
-func withTestHTTP3ClientConnection<Value>(
+/// Connect to an HTTP/3 server,
+/// run the provided closure passing to it the connection,
+/// and then automatically close the connection.
+///
+/// - Parameters:
+///   - ipAddress: The IP address of the HTTP/3 server.
+///   - port: The port of the HTTP/3 server.
+///   - trustRootsPEMPath: Information required to verify the server identity.
+///   - body: The closure where HTTP/3 operations using the connection are performed.
+///
+/// - Returns: The value returned by the `body` closure.
+func withTestHTTP3Client<Value>(
     ipAddress: String,
     port: Int,
-    verificationConfiguration: VerificationConfiguration,
-    logger: Logger,
-    eventLoopGroup: any EventLoopGroup,
+    trustRootsPEMPath: String,
     body:
         sending (
             NIOAsyncChannelInboundStream<HTTPResponsePart>,
             NIOAsyncChannelOutboundWriter<HTTPRequestPart>
         ) async throws -> Value
 ) async throws -> Value {
-    let remoteAddress = try SocketAddress(ipAddress: ipAddress, port: port)
-    let (quicChannel, quicHandler) = try await DatagramBootstrap(group: eventLoopGroup)
-        .bind(host: "127.0.0.1", port: 0) { channel in
-            channel.eventLoop.makeCompletedFuture {
-                let (handler, _) = try QUICHandler.makeHandlerAndConnectionMultiplexer(
-                    channel: channel,
-                    quicConfiguration: QUICConfiguration.forClient(
-                        verificationConfiguration: verificationConfiguration,
-                        applicationProtocols: ["h3"]
-                    ),
-                    logger: logger,
-                    inboundStreamChannelInitializer: { channel -> EventLoopFuture<Never> in
-                        channel.eventLoop.makeFailedFuture(ChannelError.operationUnsupported)
-                    }
-                )
-                try channel.pipeline.syncOperations.addHandler(handler)
-                return (channel, NIOLoopBound(handler, eventLoop: channel.eventLoop))
-            }
-        }
+    let client = try await DatagramBootstrap(group: .singletonMultiThreadedEventLoopGroup).makeTestHTTP3Client(
+        logger: .current,
+        trustRootsPath: trustRootsPEMPath,
+        quicConfiguration: .forClient(
+            verificationConfiguration: .x509Certificates(trustRootsFilePath: trustRootsPEMPath),
+            applicationProtocols: ["h3"]
+        ),
+        http3ConnectionSettings: HTTP3Settings(),
+        additionalConnectionChannelInitializer: nil
+    )
+
+    let (connectionChannel, h3Connection): (any Channel, TestHTTP3ClientConnection)
+    do {
+        (connectionChannel, h3Connection) = try await client.connect(
+            serverName: "127.0.0.1",
+            remoteAddress: .init(ipAddress: ipAddress, port: port)
+        )
+    } catch {
+        try? await client.quicChannel.close()
+        throw error
+    }
 
     do {
-        let connection = try await quicChannel.eventLoop.flatSubmit {
-            // The QUIC initializer returns Void. Pass the HTTP/3 connection back through a separate promise.
-            let connectionPromise = quicChannel.eventLoop.makePromise(of: HTTP3ClientConnection<Void, NIOQUIC.QUICStreamCreator>.self)
-            let quicConnection = quicHandler.value.createOutboundConnection(
-                serverName: ipAddress,
+        let value = try await h3Connection.makeRequestStream().executeThenClose(body)
+
+        do {
+            try await client.quicChannel.close()
+            try await connectionChannel.close()
+        } catch ChannelError.alreadyClosed {}
+
+        return value
+    } catch {
+        do {
+            try await client.quicChannel.close()
+            try await connectionChannel.close()
+        } catch ChannelError.alreadyClosed {}
+        throw error
+    }
+}
+
+typealias TestHTTP3ClientConnection = HTTP3ClientConnection<Void, NIOQUIC.QUICStreamCreator>
+
+/// Opens HTTP/3 connections over a QUIC client channel.
+struct TestHTTP3Client: Sendable {
+    /// The UDP socket channel the QUIC handler is installed on.
+    let quicChannel: any Channel
+    let quicHandler: NIOLoopBound<QUICHandler<QUICStreamChannels>>
+    let logger: Logger
+    let settings: HTTP3Settings
+    let configuration: HTTP3ClientConfiguration
+    let additionalConnectionChannelInitializer: (@Sendable (any Channel) throws -> Void)?
+
+    /// Opens a new connection to `remoteAddress`.
+    ///
+    /// - Returns: The QUIC connection channel, and the client connection object.
+    func connect(
+        serverName: String,
+        remoteAddress: SocketAddress
+    ) async throws -> (connectionChannel: any Channel, connection: TestHTTP3ClientConnection) {
+        try await self.quicHandler.eventLoop.flatSubmit {
+            let outputPromise = self.quicHandler.eventLoop.makePromise(
+                of: (connectionChannel: any Channel, connection: TestHTTP3ClientConnection).self
+            )
+
+            let connectionFuture = self.quicHandler.value.createOutboundConnection(
+                serverName: serverName,
                 remoteAddress: remoteAddress,
-                connectionInitializer: { channel, streamCreator in
-                    let http3Connection = channel.eventLoop.makeCompletedFuture {
-                        try channel.pipeline.syncOperations.configureAsyncHTTP3ClientPipeline(
-                            settings: HTTP3Settings(h3Datagram: true),
-                            streamCreator: streamCreator,
-                            logger: logger,
-                            inboundPushStreamInitializer: { _ in }
-                        )
+                connectionInitializer: { connectionChannel, streamCreator in
+                    let output = connectionChannel.eventLoop.makeCompletedFuture {
+                        let connection = try connectionChannel.pipeline.syncOperations
+                            .configureAsyncHTTP3ClientPipeline(
+                                configuration: self.configuration,
+                                settings: self.settings,
+                                streamCreator: streamCreator,
+                                logger: self.logger,
+                                inboundPushStreamInitializer: { _ in }
+                            )
+                        try self.additionalConnectionChannelInitializer?(connectionChannel)
+                        return (connectionChannel: connectionChannel, connection: connection)
                     }
-                    http3Connection.cascade(to: connectionPromise)
-                    return http3Connection.map { _ in }
+                    output.cascade(to: outputPromise)
+                    return output.map { _ in }
                 },
-                inboundStreamInitializer: { channel in
-                    guard let connectionChannel = channel.parent else {
-                        return channel.eventLoop.makeFailedFuture(ChannelError.operationUnsupported)
-                    }
+                inboundStreamInitializer: { streamChannel in
                     do {
-                        let handler = try connectionChannel.pipeline.syncOperations.handler(
-                            type: HTTP3ConnectionHandler<NIOQUIC.QUICStreamCreator, HTTP3ClosureInboundStreamInitializer>.self
+                        let http3Handler = try streamChannel.parent!.pipeline.syncOperations.handler(
+                            type: HTTP3ConnectionHandler<QUICStreamCreator, HTTP3ClosureInboundStreamInitializer>.self
                         )
-                        return handler.inboundStreamReceived(channel)
+                        return http3Handler.inboundStreamReceived(streamChannel)
                     } catch {
-                        return channel.eventLoop.makeFailedFuture(error)
+                        return streamChannel.eventLoop.makeFailedFuture(error)
                     }
                 }
             )
-            quicConnection.cascadeFailure(to: connectionPromise)
-            return quicConnection.flatMap { _ in connectionPromise.futureResult }
+            connectionFuture.cascadeFailure(to: outputPromise)
+            return connectionFuture.flatMap { _ in outputPromise.futureResult }
         }.get()
+    }
+}
 
-        let stream = try await connection.createRequestStream { parameters in
-            let channel = parameters.channel
-            return channel.eventLoop.makeCompletedFuture {
+extension DatagramBootstrap {
+    // TODO: Find a better solution than `@concurrent`
+    @concurrent
+    func makeTestHTTP3Client(
+        logger: Logger,
+        trustRootsPath: String,
+        quicConfiguration: QUICConfiguration,
+        http3ClientConfiguration: HTTP3ClientConfiguration = .defaults,
+        http3ConnectionSettings: HTTP3Settings = .init(),
+        additionalConnectionChannelInitializer: (@Sendable (any Channel) throws -> Void)? = nil
+    ) async throws -> TestHTTP3Client {
+        try await self.bind(host: "127.0.0.1", port: 0) { channel in
+            channel.eventLoop.makeCompletedFuture {
+                let quicHandler = QUICHandler(
+                    channel: channel,
+                    quicConfiguration: quicConfiguration,
+                    asyncVerifier: try! .init(
+                        trustRootsPath: trustRootsPath,
+                        certificateVerification: .noHostnameVerification,
+                        eventLoop: channel.eventLoop
+                    ),
+                    authenticator: nil,
+                    logger: logger,
+                    inboundConnectionInitializer: { _, _ in fatalError() },
+                    inboundStreamInitializer: { _ in fatalError() },
+                    noMoreConnections: {}
+                )
+                try channel.pipeline.syncOperations.addHandler(quicHandler)
+
+                return TestHTTP3Client(
+                    quicChannel: channel,
+                    quicHandler: NIOLoopBound(quicHandler, eventLoop: channel.eventLoop),
+                    logger: logger,
+                    settings: http3ConnectionSettings,
+                    configuration: http3ClientConfiguration,
+                    additionalConnectionChannelInitializer: additionalConnectionChannelInitializer
+                )
+            }
+        }
+    }
+}
+
+extension HTTP3ClientConnection {
+    /// Opens a single request stream on this connection wrapped in a `NIOAsyncChannel`.
+    /// The stream is closed by the caller using `executeThenClose`.
+    func makeRequestStream() async throws -> NIOAsyncChannel<HTTPResponsePart, HTTPRequestPart> {
+        try await self.createRequestStream {
+            let streamChannel = $0.channel
+            return streamChannel.eventLoop.makeCompletedFuture {
                 try NIOAsyncChannel<HTTPResponsePart, HTTPRequestPart>(
-                    wrappingChannelSynchronously: channel,
+                    wrappingChannelSynchronously: streamChannel,
                     configuration: .init(isOutboundHalfClosureEnabled: true)
                 )
             }
         }
-        let value = try await stream.executeThenClose(body)
-        // Closing the UDP channel also closes its QUIC connections.
-        do {
-            try await quicChannel.close()
-        } catch ChannelError.alreadyClosed {}
-        return value
-    } catch {
-        try? await quicChannel.close()
-        throw error
     }
 }
 

@@ -634,14 +634,8 @@ struct ServerTLSTests {
                     }
                 }
 
-                let caCertURL = try #require(Bundle.module.url(forResource: "http3-cacert", withExtension: "pem"))
-                try await withTestHTTP3ClientConnection(
-                    ipAddress: "127.0.0.1",
-                    port: port,
-                    verificationConfiguration: .x509Certificates(trustRootsFilePath: caCertURL.path()),
-                    logger: .current,
-                    eventLoopGroup: MultiThreadedEventLoopGroup.singleton
-                ) { inbound, outbound in
+                let caCertPath = try #require(Bundle.module.url(forResource: "http3-cacert", withExtension: "pem")).path()
+                try await withTestHTTP3Client(ipAddress: "127.0.0.1", port: port, trustRootsPEMPath: caCertPath) { inbound, outbound in
                     try await outbound.write(.head(.init(method: .get, scheme: "https", authority: "127.0.0.1:\(port)", path: "/hello")))
                     try await outbound.write(.end(nil))
 
@@ -657,13 +651,7 @@ struct ServerTLSTests {
                     }
                 }
 
-                try await withTestHTTP3ClientConnection(
-                    ipAddress: "127.0.0.1",
-                    port: port,
-                    verificationConfiguration: .x509Certificates(trustRootsFilePath: caCertURL.path()),
-                    logger: .current,
-                    eventLoopGroup: MultiThreadedEventLoopGroup.singleton
-                ) { inbound, outbound in
+                try await withTestHTTP3Client(ipAddress: "127.0.0.1", port: port, trustRootsPEMPath: caCertPath) { inbound, outbound in
                     try await outbound.write(.head(.init(method: .get, scheme: "https", authority: "127.0.0.1:\(port)", path: "/version")))
                     try await outbound.write(.end(nil))
 
