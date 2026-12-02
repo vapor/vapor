@@ -10,6 +10,10 @@ package struct RouteStorage: Sendable {
     /// without regard to case.
     package var caseInsensitive: Bool = false
 
+    /// A request whose path is routed only for other methods gets `404 Not Found` by default; set to
+    /// `true` to answer it with `405 Method Not Allowed` instead.
+    package var methodNotAllowed: Bool = false
+
     package init() {}
 
     package mutating func add(_ route: Route) {
@@ -46,6 +50,17 @@ public struct Routes: RoutesBuilder, CustomStringConvertible, Sendable {
     public var caseInsensitive: Bool {
         get { self.application._routes.value.caseInsensitive }
         nonmutating set { self.application._routes.withValue { $0.caseInsensitive = newValue } }
+    }
+
+    /// Whether a request whose path is routed, but not for its method, gets `405 Method Not Allowed`
+    /// instead of `404 Not Found`.
+    ///
+    /// When `true`, such a request throws ``MethodNotAllowed``, and the response's `Allow` header lists
+    /// the methods the path is routed for. Off by default, so responses don't reveal which paths exist.
+    /// Configure it before the application starts.
+    public var methodNotAllowed: Bool {
+        get { self.application._routes.value.methodNotAllowed }
+        nonmutating set { self.application._routes.withValue { $0.methodNotAllowed = newValue } }
     }
 
     public var description: String {
