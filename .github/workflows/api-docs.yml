@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-and-deploy:
-    uses: vapor/api-docs/.github/workflows/deploy.yml@1905791f101ea5b9311754b77f1a606a88c6752c # main
+    uses: vapor/api-docs/.github/workflows/deploy.yml@a7ee2fbec5a5d41814e0c8355184ca3db7bbc934 # main
     secrets: inherit
     with:
       package: vapor
