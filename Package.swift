@@ -75,7 +75,7 @@ let package = Package(
         //        .package(url: "https://github.com/vapor/websocket-kit.git", from: "2.13.0"),
 
         // MultipartKit, Multipart encoding and decoding
-        .package(url: "https://github.com/vapor/multipart-kit.git", from: "5.0.0-beta.1"),
+        .package(url: "https://github.com/vapor/multipart-kit.git", from: "5.0.0-beta.3"),
 
         // Low-level atomic operations
         .package(url: "https://github.com/apple/swift-atomics.git", from: "1.1.0"),
@@ -87,8 +87,8 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-http-types", from: "1.7.0"),
 
         // Common data structures
-        // Pin until Async Algorithms releases a fix for the Collections 1.7.0 preview APIs.
-        .package(url: "https://github.com/apple/swift-collections", exact: "1.6.0"),
+        // Work around the SwiftPM bug until https://github.com/swiftlang/swift-package-manager/pull/10726 is shipped.
+        .package(url: "https://github.com/apple/swift-collections", exact: "1.7.6"),
 
         // X509 certificate types for the Swift ecosystem
         .package(url: "https://github.com/apple/swift-certificates.git", from: "1.21.0"),
@@ -105,13 +105,13 @@ let package = Package(
         // HTTP Server for low level request and response handling
         .package(
             url: "https://github.com/swift-server/swift-http-server.git",
-            .upToNextMinor(from: "0.5.0"),
+            .upToNextMinor(from: "0.6.0"),
             traits: [.defaults, .trait(name: "HTTP3", condition: .when(traits: ["UnstableHTTP3"]))]
         ),
 
         // HTTP/3 and QUIC support for SwiftNIO - used for testing
-        .package(url: "https://github.com/apple/swift-nio-http3.git", .upToNextMinor(from: "0.4.0")),
-        .package(url: "https://github.com/apple/swift-nio-quic.git", .upToNextMinor(from: "0.6.0")),
+        .package(url: "https://github.com/apple/swift-nio-http3.git", .upToNextMinor(from: "0.5.0")),
+        .package(url: "https://github.com/apple/swift-nio-quic.git", .upToNextMinor(from: "0.8.0")),
     ],
     targets: [
         // Vapor
