@@ -111,7 +111,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "a97308911fec948fd47a3d464465114b648e96b2",
+            "uid" : "66b94723fd279ade478677c5253ccf89f13e152a",
             "url" : "https://github.com/vapor/multipart-kit.git"
           }
         ]
@@ -122,10 +122,10 @@
           "value" : "swift-package"
         }
       ],
-      "purl" : "pkg:swift/github.com/vapor/multipart-kit@5.0.0-beta.2",
+      "purl" : "pkg:swift/github.com/vapor/multipart-kit@5.0.0-beta.3",
       "scope" : "required",
       "type" : "library",
-      "version" : "5.0.0-beta.2"
+      "version" : "5.0.0-beta.3"
     },
     {
       "bom-ref" : "multipart-kit:MultipartKit",
@@ -136,7 +136,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "a97308911fec948fd47a3d464465114b648e96b2",
+            "uid" : "66b94723fd279ade478677c5253ccf89f13e152a",
             "url" : "https://github.com/vapor/multipart-kit.git"
           }
         ]
@@ -147,10 +147,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/vapor/multipart-kit:MultipartKit@5.0.0-beta.2",
+      "purl" : "pkg:swift/github.com/vapor/multipart-kit:MultipartKit@5.0.0-beta.3",
       "scope" : "required",
       "type" : "library",
-      "version" : "5.0.0-beta.2"
+      "version" : "5.0.0-beta.3"
     },
     {
       "bom-ref" : "routing-kit",
@@ -486,7 +486,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "98ef3c98609a1e31b7e157b5b619579001a789d6",
+            "uid" : "88754449ab766a739610b660e117762115fabc9c",
             "url" : "https://github.com/apple/swift-collections"
           }
         ]
@@ -497,10 +497,10 @@
           "value" : "swift-package"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-collections@1.7.1",
+      "purl" : "pkg:swift/github.com/apple/swift-collections@1.7.6",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.7.1"
+      "version" : "1.7.6"
     },
     {
       "bom-ref" : "swift-collections:BasicContainers",
@@ -511,7 +511,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "98ef3c98609a1e31b7e157b5b619579001a789d6",
+            "uid" : "88754449ab766a739610b660e117762115fabc9c",
             "url" : "https://github.com/apple/swift-collections"
           }
         ]
@@ -522,10 +522,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-collections:BasicContainers@1.7.1",
+      "purl" : "pkg:swift/github.com/apple/swift-collections:BasicContainers@1.7.6",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.7.1"
+      "version" : "1.7.6"
     },
     {
       "bom-ref" : "swift-collections:Collections",
@@ -536,7 +536,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "98ef3c98609a1e31b7e157b5b619579001a789d6",
+            "uid" : "88754449ab766a739610b660e117762115fabc9c",
             "url" : "https://github.com/apple/swift-collections"
           }
         ]
@@ -547,10 +547,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-collections:Collections@1.7.1",
+      "purl" : "pkg:swift/github.com/apple/swift-collections:Collections@1.7.6",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.7.1"
+      "version" : "1.7.6"
     },
     {
       "bom-ref" : "swift-collections:ContainersPreview",
@@ -561,7 +561,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "98ef3c98609a1e31b7e157b5b619579001a789d6",
+            "uid" : "88754449ab766a739610b660e117762115fabc9c",
             "url" : "https://github.com/apple/swift-collections"
           }
         ]
@@ -572,10 +572,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-collections:ContainersPreview@1.7.1",
+      "purl" : "pkg:swift/github.com/apple/swift-collections:ContainersPreview@1.7.6",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.7.1"
+      "version" : "1.7.6"
     },
     {
       "bom-ref" : "swift-collections:DequeModule",
@@ -586,7 +586,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "98ef3c98609a1e31b7e157b5b619579001a789d6",
+            "uid" : "88754449ab766a739610b660e117762115fabc9c",
             "url" : "https://github.com/apple/swift-collections"
           }
         ]
@@ -597,10 +597,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-collections:DequeModule@1.7.1",
+      "purl" : "pkg:swift/github.com/apple/swift-collections:DequeModule@1.7.6",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.7.1"
+      "version" : "1.7.6"
     },
     {
       "bom-ref" : "swift-collections:OrderedCollections",
@@ -611,7 +611,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "98ef3c98609a1e31b7e157b5b619579001a789d6",
+            "uid" : "88754449ab766a739610b660e117762115fabc9c",
             "url" : "https://github.com/apple/swift-collections"
           }
         ]
@@ -622,10 +622,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-collections:OrderedCollections@1.7.1",
+      "purl" : "pkg:swift/github.com/apple/swift-collections:OrderedCollections@1.7.6",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.7.1"
+      "version" : "1.7.6"
     },
     {
       "bom-ref" : "swift-configuration",
@@ -636,7 +636,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "a8596f0884b694042c57a4c94f55c6df4f88d55c",
+            "uid" : "cd1d17ab39db8103d98114b67fe6ee63bb125c2e",
             "url" : "https://github.com/apple/swift-configuration.git"
           }
         ]
@@ -647,10 +647,10 @@
           "value" : "swift-package"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-configuration@1.5.1",
+      "purl" : "pkg:swift/github.com/apple/swift-configuration@1.5.2",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.5.1"
+      "version" : "1.5.2"
     },
     {
       "bom-ref" : "swift-configuration:Configuration",
@@ -661,7 +661,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "a8596f0884b694042c57a4c94f55c6df4f88d55c",
+            "uid" : "cd1d17ab39db8103d98114b67fe6ee63bb125c2e",
             "url" : "https://github.com/apple/swift-configuration.git"
           }
         ]
@@ -672,10 +672,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-configuration:Configuration@1.5.1",
+      "purl" : "pkg:swift/github.com/apple/swift-configuration:Configuration@1.5.2",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.5.1"
+      "version" : "1.5.2"
     },
     {
       "bom-ref" : "swift-crypto",
@@ -861,7 +861,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "dff8847b09af6ea70b30472bd5c5bc91dd86c830",
+            "uid" : "16006df9803dcf793b18a0a4f5911ee73584f635",
             "url" : "https://github.com/apple/swift-http-api-proposal.git"
           }
         ]
@@ -872,10 +872,10 @@
           "value" : "swift-package"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-http-api-proposal@0.3.0",
+      "purl" : "pkg:swift/github.com/apple/swift-http-api-proposal@0.3.1",
       "scope" : "required",
       "type" : "library",
-      "version" : "0.3.0"
+      "version" : "0.3.1"
     },
     {
       "bom-ref" : "swift-http-api-proposal:HTTPAPIs",
@@ -886,7 +886,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "dff8847b09af6ea70b30472bd5c5bc91dd86c830",
+            "uid" : "16006df9803dcf793b18a0a4f5911ee73584f635",
             "url" : "https://github.com/apple/swift-http-api-proposal.git"
           }
         ]
@@ -897,10 +897,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-http-api-proposal:HTTPAPIs@0.3.0",
+      "purl" : "pkg:swift/github.com/apple/swift-http-api-proposal:HTTPAPIs@0.3.1",
       "scope" : "required",
       "type" : "library",
-      "version" : "0.3.0"
+      "version" : "0.3.1"
     },
     {
       "bom-ref" : "swift-http-server",
@@ -1186,7 +1186,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "4858e3120f71175373f835181b437116021c4c6e",
+            "uid" : "4534b6f4cbe78fb0948613f9c141c7f2542e5664",
             "url" : "https://github.com/apple/swift-nio-extras.git"
           }
         ]
@@ -1197,10 +1197,10 @@
           "value" : "swift-package"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-nio-extras@1.35.3",
+      "purl" : "pkg:swift/github.com/apple/swift-nio-extras@1.35.4",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.35.3"
+      "version" : "1.35.4"
     },
     {
       "bom-ref" : "swift-nio-extras:NIOCertificateReloading",
@@ -1211,7 +1211,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "4858e3120f71175373f835181b437116021c4c6e",
+            "uid" : "4534b6f4cbe78fb0948613f9c141c7f2542e5664",
             "url" : "https://github.com/apple/swift-nio-extras.git"
           }
         ]
@@ -1222,10 +1222,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOCertificateReloading@1.35.3",
+      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOCertificateReloading@1.35.4",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.35.3"
+      "version" : "1.35.4"
     },
     {
       "bom-ref" : "swift-nio-extras:NIOExtras",
@@ -1236,7 +1236,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "4858e3120f71175373f835181b437116021c4c6e",
+            "uid" : "4534b6f4cbe78fb0948613f9c141c7f2542e5664",
             "url" : "https://github.com/apple/swift-nio-extras.git"
           }
         ]
@@ -1247,10 +1247,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOExtras@1.35.3",
+      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOExtras@1.35.4",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.35.3"
+      "version" : "1.35.4"
     },
     {
       "bom-ref" : "swift-nio-extras:NIOHTTPCompression",
@@ -1261,7 +1261,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "4858e3120f71175373f835181b437116021c4c6e",
+            "uid" : "4534b6f4cbe78fb0948613f9c141c7f2542e5664",
             "url" : "https://github.com/apple/swift-nio-extras.git"
           }
         ]
@@ -1272,10 +1272,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPCompression@1.35.3",
+      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPCompression@1.35.4",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.35.3"
+      "version" : "1.35.4"
     },
     {
       "bom-ref" : "swift-nio-extras:NIOHTTPTypesHTTP1",
@@ -1286,7 +1286,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "4858e3120f71175373f835181b437116021c4c6e",
+            "uid" : "4534b6f4cbe78fb0948613f9c141c7f2542e5664",
             "url" : "https://github.com/apple/swift-nio-extras.git"
           }
         ]
@@ -1297,10 +1297,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPTypesHTTP1@1.35.3",
+      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPTypesHTTP1@1.35.4",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.35.3"
+      "version" : "1.35.4"
     },
     {
       "bom-ref" : "swift-nio-extras:NIOHTTPTypesHTTP2",
@@ -1311,7 +1311,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "4858e3120f71175373f835181b437116021c4c6e",
+            "uid" : "4534b6f4cbe78fb0948613f9c141c7f2542e5664",
             "url" : "https://github.com/apple/swift-nio-extras.git"
           }
         ]
@@ -1322,10 +1322,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPTypesHTTP2@1.35.3",
+      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPTypesHTTP2@1.35.4",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.35.3"
+      "version" : "1.35.4"
     },
     {
       "bom-ref" : "swift-nio-extras:NIOSOCKS",
@@ -1336,7 +1336,7 @@
       "pedigree" : {
         "commits" : [
           {
-            "uid" : "4858e3120f71175373f835181b437116021c4c6e",
+            "uid" : "4534b6f4cbe78fb0948613f9c141c7f2542e5664",
             "url" : "https://github.com/apple/swift-nio-extras.git"
           }
         ]
@@ -1347,10 +1347,10 @@
           "value" : "swift-product"
         }
       ],
-      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOSOCKS@1.35.3",
+      "purl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOSOCKS@1.35.4",
       "scope" : "required",
       "type" : "library",
-      "version" : "1.35.3"
+      "version" : "1.35.4"
     },
     {
       "bom-ref" : "swift-nio-http2",
@@ -2289,7 +2289,6 @@
     {
       "dependsOn" : [
         "multipart-kit:MultipartKit",
-        "swift-algorithms",
         "swift-collections",
         "swift-http-types"
       ],
@@ -2297,7 +2296,6 @@
     },
     {
       "dependsOn" : [
-        "swift-algorithms:Algorithms",
         "swift-collections:Collections",
         "swift-http-types:HTTPTypes"
       ],
@@ -2960,11 +2958,11 @@
       "type" : "application",
       "version" : "unknown"
     },
-    "timestamp" : "2026-12-01T17:22:23Z",
+    "timestamp" : "2026-12-04T13:13:42Z",
     "tools" : {
       "components" : [
         {
-          "bom-ref" : "urn:uuid:f55ecf4d-5533-40e8-ad34-fe70c0c04637",
+          "bom-ref" : "urn:uuid:11c1e0b9-9bd3-4b0b-8d58-b8b38b870ec5",
           "licenses" : [
             {
               "license" : {
@@ -2982,7 +2980,7 @@
       ]
     }
   },
-  "serialNumber" : "urn:uuid:14fd9e8c-bab6-4607-8d95-d1e659721343",
+  "serialNumber" : "urn:uuid:2d312ab6-7dd8-43e4-9435-113d40670b30",
   "specVersion" : "1.7",
   "version" : 1
 }

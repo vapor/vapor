@@ -2,41 +2,41 @@
   "@context" : "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
   "@graph" : [
     {
-      "creationInfo" : "urn:uuid:024760df-4334-4b5d-ad9e-8f4e6ff8f371:creationInfo",
-      "from" : "urn:uuid:024760df-4334-4b5d-ad9e-8f4e6ff8f371",
+      "creationInfo" : "urn:uuid:9aa67523-a70c-46b7-b2c1-931a382dc6c9:creationInfo",
+      "from" : "urn:uuid:9aa67523-a70c-46b7-b2c1-931a382dc6c9",
       "relationshipType" : "hasDeclaredLicense",
-      "spdxId" : "urn:uuid:024760df-4334-4b5d-ad9e-8f4e6ff8f371-hasDeclaredLicense-urn:spdx:Apache-2.0",
+      "spdxId" : "urn:uuid:9aa67523-a70c-46b7-b2c1-931a382dc6c9-hasDeclaredLicense-urn:spdx:Apache-2.0",
       "to" : [
         "urn:spdx:Apache-2.0"
       ],
       "type" : "Relationship"
     },
     {
-      "creationInfo" : "urn:uuid:024760df-4334-4b5d-ad9e-8f4e6ff8f371:creationInfo",
+      "creationInfo" : "urn:uuid:9aa67523-a70c-46b7-b2c1-931a382dc6c9:creationInfo",
       "simplelicensing_licenseExpression" : "Apache-2.0",
       "spdxId" : "urn:spdx:Apache-2.0",
       "type" : "simplelicensing_LicenseExpression"
     },
     {
-      "@id" : "urn:uuid:024760df-4334-4b5d-ad9e-8f4e6ff8f371:creationInfo",
-      "created" : "2026-12-01T17:22:32Z",
+      "@id" : "urn:uuid:9aa67523-a70c-46b7-b2c1-931a382dc6c9:creationInfo",
+      "created" : "2026-12-04T13:13:51Z",
       "createdBy" : [
-        "urn:uuid:024760df-4334-4b5d-ad9e-8f4e6ff8f371"
+        "urn:uuid:9aa67523-a70c-46b7-b2c1-931a382dc6c9"
       ],
       "specVersion" : "6.4.3",
       "type" : "CreationInfo"
     },
     {
-      "creationInfo" : "urn:uuid:024760df-4334-4b5d-ad9e-8f4e6ff8f371:creationInfo",
+      "creationInfo" : "urn:uuid:9aa67523-a70c-46b7-b2c1-931a382dc6c9:creationInfo",
       "name" : "swift-package-manager",
-      "spdxId" : "urn:uuid:024760df-4334-4b5d-ad9e-8f4e6ff8f371",
+      "spdxId" : "urn:uuid:9aa67523-a70c-46b7-b2c1-931a382dc6c9",
       "type" : "Agent"
     },
     {
       "@id" : "_:creationInfo",
-      "created" : "2026-12-01T17:22:32Z",
+      "created" : "2026-12-04T13:13:51Z",
       "createdBy" : [
-        "urn:uuid:024760df-4334-4b5d-ad9e-8f4e6ff8f371"
+        "urn:uuid:9aa67523-a70c-46b7-b2c1-931a382dc6c9"
       ],
       "specVersion" : "3.0.1",
       "type" : "CreationInfo"
@@ -50,14 +50,14 @@
       "rootElement" : [
         "urn:spdx:vapor"
       ],
-      "spdxId" : "urn:uuid:bf70f3b6-4ac0-4cb1-85d5-70043e149483",
+      "spdxId" : "urn:uuid:5220d53a-b58f-4a3d-9dd9-3f1254ef7803",
       "type" : "software_Sbom"
     },
     {
       "creationInfo" : "_:creationInfo",
-      "from" : "urn:uuid:bf70f3b6-4ac0-4cb1-85d5-70043e149483",
+      "from" : "urn:uuid:5220d53a-b58f-4a3d-9dd9-3f1254ef7803",
       "relationshipType" : "describes",
-      "spdxId" : "urn:uuid:bf70f3b6-4ac0-4cb1-85d5-70043e149483-describes-urn:spdx:vapor",
+      "spdxId" : "urn:uuid:5220d53a-b58f-4a3d-9dd9-3f1254ef7803-describes-urn:spdx:vapor",
       "to" : [
         "urn:spdx:vapor"
       ],
@@ -70,9 +70,9 @@
         "software"
       ],
       "rootElement" : [
-        "urn:uuid:bf70f3b6-4ac0-4cb1-85d5-70043e149483"
+        "urn:uuid:5220d53a-b58f-4a3d-9dd9-3f1254ef7803"
       ],
-      "spdxId" : "urn:uuid:3875d35c-0411-44ed-ab17-b3980da37123",
+      "spdxId" : "urn:uuid:8ad8c42c-e5d0-473c-9263-438990ffa986",
       "type" : "SpdxDocument"
     },
     {
@@ -120,9 +120,9 @@
     {
       "creationInfo" : "_:creationInfo",
       "description" : "<ResolvedPackage: multipart-kit>",
-      "externalUrl" : "pkg:swift/github.com/vapor/multipart-kit@5.0.0-beta.2",
+      "externalUrl" : "pkg:swift/github.com/vapor/multipart-kit@5.0.0-beta.3",
       "name" : "multipart-kit",
-      "software_internalVersion" : "5.0.0-beta.2",
+      "software_internalVersion" : "5.0.0-beta.3",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:multipart-kit",
       "summary" : "swift-package",
@@ -130,9 +130,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/vapor/multipart-kit:MultipartKit@5.0.0-beta.2",
+      "externalUrl" : "pkg:swift/github.com/vapor/multipart-kit:MultipartKit@5.0.0-beta.3",
       "name" : "MultipartKit",
-      "software_internalVersion" : "5.0.0-beta.2",
+      "software_internalVersion" : "5.0.0-beta.3",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:multipart-kit:MultipartKit",
       "summary" : "swift-product",
@@ -277,9 +277,9 @@
     {
       "creationInfo" : "_:creationInfo",
       "description" : "<ResolvedPackage: swift-collections>",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-collections@1.7.1",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-collections@1.7.6",
       "name" : "swift-collections",
-      "software_internalVersion" : "1.7.1",
+      "software_internalVersion" : "1.7.6",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-collections",
       "summary" : "swift-package",
@@ -287,9 +287,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-collections:BasicContainers@1.7.1",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-collections:BasicContainers@1.7.6",
       "name" : "BasicContainers",
-      "software_internalVersion" : "1.7.1",
+      "software_internalVersion" : "1.7.6",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-collections:BasicContainers",
       "summary" : "swift-product",
@@ -297,9 +297,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-collections:Collections@1.7.1",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-collections:Collections@1.7.6",
       "name" : "Collections",
-      "software_internalVersion" : "1.7.1",
+      "software_internalVersion" : "1.7.6",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-collections:Collections",
       "summary" : "swift-product",
@@ -307,9 +307,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-collections:ContainersPreview@1.7.1",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-collections:ContainersPreview@1.7.6",
       "name" : "ContainersPreview",
-      "software_internalVersion" : "1.7.1",
+      "software_internalVersion" : "1.7.6",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-collections:ContainersPreview",
       "summary" : "swift-product",
@@ -317,9 +317,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-collections:DequeModule@1.7.1",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-collections:DequeModule@1.7.6",
       "name" : "DequeModule",
-      "software_internalVersion" : "1.7.1",
+      "software_internalVersion" : "1.7.6",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-collections:DequeModule",
       "summary" : "swift-product",
@@ -327,9 +327,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-collections:OrderedCollections@1.7.1",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-collections:OrderedCollections@1.7.6",
       "name" : "OrderedCollections",
-      "software_internalVersion" : "1.7.1",
+      "software_internalVersion" : "1.7.6",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-collections:OrderedCollections",
       "summary" : "swift-product",
@@ -338,9 +338,9 @@
     {
       "creationInfo" : "_:creationInfo",
       "description" : "<ResolvedPackage: swift-configuration>",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-configuration@1.5.1",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-configuration@1.5.2",
       "name" : "swift-configuration",
-      "software_internalVersion" : "1.5.1",
+      "software_internalVersion" : "1.5.2",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-configuration",
       "summary" : "swift-package",
@@ -348,9 +348,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-configuration:Configuration@1.5.1",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-configuration:Configuration@1.5.2",
       "name" : "Configuration",
-      "software_internalVersion" : "1.5.1",
+      "software_internalVersion" : "1.5.2",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-configuration:Configuration",
       "summary" : "swift-product",
@@ -431,9 +431,9 @@
     {
       "creationInfo" : "_:creationInfo",
       "description" : "<ResolvedPackage: swift-http-api-proposal>",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-http-api-proposal@0.3.0",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-http-api-proposal@0.3.1",
       "name" : "swift-http-api-proposal",
-      "software_internalVersion" : "0.3.0",
+      "software_internalVersion" : "0.3.1",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-http-api-proposal",
       "summary" : "swift-package",
@@ -441,9 +441,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-http-api-proposal:HTTPAPIs@0.3.0",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-http-api-proposal:HTTPAPIs@0.3.1",
       "name" : "HTTPAPIs",
-      "software_internalVersion" : "0.3.0",
+      "software_internalVersion" : "0.3.1",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-http-api-proposal:HTTPAPIs",
       "summary" : "swift-product",
@@ -567,9 +567,9 @@
     {
       "creationInfo" : "_:creationInfo",
       "description" : "<ResolvedPackage: swift-nio-extras>",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras@1.35.3",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras@1.35.4",
       "name" : "swift-nio-extras",
-      "software_internalVersion" : "1.35.3",
+      "software_internalVersion" : "1.35.4",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-nio-extras",
       "summary" : "swift-package",
@@ -577,9 +577,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOCertificateReloading@1.35.3",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOCertificateReloading@1.35.4",
       "name" : "NIOCertificateReloading",
-      "software_internalVersion" : "1.35.3",
+      "software_internalVersion" : "1.35.4",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-nio-extras:NIOCertificateReloading",
       "summary" : "swift-product",
@@ -587,9 +587,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOExtras@1.35.3",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOExtras@1.35.4",
       "name" : "NIOExtras",
-      "software_internalVersion" : "1.35.3",
+      "software_internalVersion" : "1.35.4",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-nio-extras:NIOExtras",
       "summary" : "swift-product",
@@ -597,9 +597,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPCompression@1.35.3",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPCompression@1.35.4",
       "name" : "NIOHTTPCompression",
-      "software_internalVersion" : "1.35.3",
+      "software_internalVersion" : "1.35.4",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-nio-extras:NIOHTTPCompression",
       "summary" : "swift-product",
@@ -607,9 +607,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPTypesHTTP1@1.35.3",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPTypesHTTP1@1.35.4",
       "name" : "NIOHTTPTypesHTTP1",
-      "software_internalVersion" : "1.35.3",
+      "software_internalVersion" : "1.35.4",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-nio-extras:NIOHTTPTypesHTTP1",
       "summary" : "swift-product",
@@ -617,9 +617,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPTypesHTTP2@1.35.3",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOHTTPTypesHTTP2@1.35.4",
       "name" : "NIOHTTPTypesHTTP2",
-      "software_internalVersion" : "1.35.3",
+      "software_internalVersion" : "1.35.4",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-nio-extras:NIOHTTPTypesHTTP2",
       "summary" : "swift-product",
@@ -627,9 +627,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOSOCKS@1.35.3",
+      "externalUrl" : "pkg:swift/github.com/apple/swift-nio-extras:NIOSOCKS@1.35.4",
       "name" : "NIOSOCKS",
-      "software_internalVersion" : "1.35.3",
+      "software_internalVersion" : "1.35.4",
       "software_primaryPurpose" : "library",
       "spdxId" : "urn:spdx:swift-nio-extras:NIOSOCKS",
       "summary" : "swift-product",
@@ -1088,7 +1088,6 @@
       "spdxId" : "urn:spdx:multipart-kit-dependsOn",
       "to" : [
         "urn:spdx:multipart-kit:MultipartKit",
-        "urn:spdx:swift-algorithms",
         "urn:spdx:swift-collections",
         "urn:spdx:swift-http-types"
       ],
@@ -1100,7 +1099,6 @@
       "relationshipType" : "dependsOn",
       "spdxId" : "urn:spdx:multipart-kit:MultipartKit-dependsOn",
       "to" : [
-        "urn:spdx:swift-algorithms:Algorithms",
         "urn:spdx:swift-collections:Collections",
         "urn:spdx:swift-http-types:HTTPTypes"
       ],
@@ -2035,6 +2033,22 @@
     },
     {
       "externalIdentifierType" : "gitoid",
+      "identifier" : "urn:spdx:16006df9803dcf793b18a0a4f5911ee73584f635",
+      "identifierLocator" : [
+        "https://github.com/apple/swift-http-api-proposal.git"
+      ],
+      "type" : "ExternalIdentifier"
+    },
+    {
+      "externalIdentifierType" : "gitoid",
+      "identifier" : "urn:spdx:4534b6f4cbe78fb0948613f9c141c7f2542e5664",
+      "identifierLocator" : [
+        "https://github.com/apple/swift-nio-extras.git"
+      ],
+      "type" : "ExternalIdentifier"
+    },
+    {
+      "externalIdentifierType" : "gitoid",
       "identifier" : "urn:spdx:4603a8036d921ea999fadb742931546c341f4bd7",
       "identifierLocator" : [
         "https://github.com/swift-server/async-http-client.git"
@@ -2051,14 +2065,6 @@
     },
     {
       "externalIdentifierType" : "gitoid",
-      "identifier" : "urn:spdx:4858e3120f71175373f835181b437116021c4c6e",
-      "identifierLocator" : [
-        "https://github.com/apple/swift-nio-extras.git"
-      ],
-      "type" : "ExternalIdentifier"
-    },
-    {
-      "externalIdentifierType" : "gitoid",
       "identifier" : "urn:spdx:5da0b6ea2a89dcce222eec559289e298d357d0a5",
       "identifierLocator" : [
         "https://github.com/apple/swift-metrics.git"
@@ -2070,6 +2076,14 @@
       "identifier" : "urn:spdx:640e5755b5826f4437eaeedd366fd776737db62c",
       "identifierLocator" : [
         "https://github.com/apple/swift-system.git"
+      ],
+      "type" : "ExternalIdentifier"
+    },
+    {
+      "externalIdentifierType" : "gitoid",
+      "identifier" : "urn:spdx:66b94723fd279ade478677c5253ccf89f13e152a",
+      "identifierLocator" : [
+        "https://github.com/vapor/multipart-kit.git"
       ],
       "type" : "ExternalIdentifier"
     },
@@ -2099,6 +2113,14 @@
     },
     {
       "externalIdentifierType" : "gitoid",
+      "identifier" : "urn:spdx:88754449ab766a739610b660e117762115fabc9c",
+      "identifierLocator" : [
+        "https://github.com/apple/swift-collections"
+      ],
+      "type" : "ExternalIdentifier"
+    },
+    {
+      "externalIdentifierType" : "gitoid",
       "identifier" : "urn:spdx:96f0fa9b25a870ec5920ee2eaf69e41a6a610a20",
       "identifierLocator" : [
         "https://github.com/vapor/routing-kit.git"
@@ -2107,33 +2129,9 @@
     },
     {
       "externalIdentifierType" : "gitoid",
-      "identifier" : "urn:spdx:98ef3c98609a1e31b7e157b5b619579001a789d6",
-      "identifierLocator" : [
-        "https://github.com/apple/swift-collections"
-      ],
-      "type" : "ExternalIdentifier"
-    },
-    {
-      "externalIdentifierType" : "gitoid",
       "identifier" : "urn:spdx:a18ee16b8039866fd919bdb4e8e906882d4ecc75",
       "identifierLocator" : [
         "https://github.com/swift-server/swift-service-lifecycle.git"
-      ],
-      "type" : "ExternalIdentifier"
-    },
-    {
-      "externalIdentifierType" : "gitoid",
-      "identifier" : "urn:spdx:a8596f0884b694042c57a4c94f55c6df4f88d55c",
-      "identifierLocator" : [
-        "https://github.com/apple/swift-configuration.git"
-      ],
-      "type" : "ExternalIdentifier"
-    },
-    {
-      "externalIdentifierType" : "gitoid",
-      "identifier" : "urn:spdx:a97308911fec948fd47a3d464465114b648e96b2",
-      "identifierLocator" : [
-        "https://github.com/vapor/multipart-kit.git"
       ],
       "type" : "ExternalIdentifier"
     },
@@ -2187,17 +2185,17 @@
     },
     {
       "externalIdentifierType" : "gitoid",
-      "identifier" : "urn:spdx:d0997351b0c7779017f88e7a93bc30a1878d7f29",
+      "identifier" : "urn:spdx:cd1d17ab39db8103d98114b67fe6ee63bb125c2e",
       "identifierLocator" : [
-        "https://github.com/apple/swift-service-context.git"
+        "https://github.com/apple/swift-configuration.git"
       ],
       "type" : "ExternalIdentifier"
     },
     {
       "externalIdentifierType" : "gitoid",
-      "identifier" : "urn:spdx:dff8847b09af6ea70b30472bd5c5bc91dd86c830",
+      "identifier" : "urn:spdx:d0997351b0c7779017f88e7a93bc30a1878d7f29",
       "identifierLocator" : [
-        "https://github.com/apple/swift-http-api-proposal.git"
+        "https://github.com/apple/swift-service-context.git"
       ],
       "type" : "ExternalIdentifier"
     },
@@ -2267,6 +2265,33 @@
     },
     {
       "creationInfo" : "_:creationInfo",
+      "from" : "urn:spdx:16006df9803dcf793b18a0a4f5911ee73584f635",
+      "relationshipType" : "generates",
+      "spdxId" : "urn:spdx:16006df9803dcf793b18a0a4f5911ee73584f635-generates",
+      "to" : [
+        "urn:spdx:swift-http-api-proposal",
+        "urn:spdx:swift-http-api-proposal:HTTPAPIs"
+      ],
+      "type" : "Relationship"
+    },
+    {
+      "creationInfo" : "_:creationInfo",
+      "from" : "urn:spdx:4534b6f4cbe78fb0948613f9c141c7f2542e5664",
+      "relationshipType" : "generates",
+      "spdxId" : "urn:spdx:4534b6f4cbe78fb0948613f9c141c7f2542e5664-generates",
+      "to" : [
+        "urn:spdx:swift-nio-extras",
+        "urn:spdx:swift-nio-extras:NIOCertificateReloading",
+        "urn:spdx:swift-nio-extras:NIOExtras",
+        "urn:spdx:swift-nio-extras:NIOHTTPCompression",
+        "urn:spdx:swift-nio-extras:NIOHTTPTypesHTTP1",
+        "urn:spdx:swift-nio-extras:NIOHTTPTypesHTTP2",
+        "urn:spdx:swift-nio-extras:NIOSOCKS"
+      ],
+      "type" : "Relationship"
+    },
+    {
+      "creationInfo" : "_:creationInfo",
       "from" : "urn:spdx:4603a8036d921ea999fadb742931546c341f4bd7",
       "relationshipType" : "generates",
       "spdxId" : "urn:spdx:4603a8036d921ea999fadb742931546c341f4bd7-generates",
@@ -2292,22 +2317,6 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "from" : "urn:spdx:4858e3120f71175373f835181b437116021c4c6e",
-      "relationshipType" : "generates",
-      "spdxId" : "urn:spdx:4858e3120f71175373f835181b437116021c4c6e-generates",
-      "to" : [
-        "urn:spdx:swift-nio-extras",
-        "urn:spdx:swift-nio-extras:NIOCertificateReloading",
-        "urn:spdx:swift-nio-extras:NIOExtras",
-        "urn:spdx:swift-nio-extras:NIOHTTPCompression",
-        "urn:spdx:swift-nio-extras:NIOHTTPTypesHTTP1",
-        "urn:spdx:swift-nio-extras:NIOHTTPTypesHTTP2",
-        "urn:spdx:swift-nio-extras:NIOSOCKS"
-      ],
-      "type" : "Relationship"
-    },
-    {
-      "creationInfo" : "_:creationInfo",
       "from" : "urn:spdx:5da0b6ea2a89dcce222eec559289e298d357d0a5",
       "relationshipType" : "generates",
       "spdxId" : "urn:spdx:5da0b6ea2a89dcce222eec559289e298d357d0a5-generates",
@@ -2326,6 +2335,17 @@
       "to" : [
         "urn:spdx:swift-system",
         "urn:spdx:swift-system:SystemPackage"
+      ],
+      "type" : "Relationship"
+    },
+    {
+      "creationInfo" : "_:creationInfo",
+      "from" : "urn:spdx:66b94723fd279ade478677c5253ccf89f13e152a",
+      "relationshipType" : "generates",
+      "spdxId" : "urn:spdx:66b94723fd279ade478677c5253ccf89f13e152a-generates",
+      "to" : [
+        "urn:spdx:multipart-kit",
+        "urn:spdx:multipart-kit:MultipartKit"
       ],
       "type" : "Relationship"
     },
@@ -2373,20 +2393,9 @@
     },
     {
       "creationInfo" : "_:creationInfo",
-      "from" : "urn:spdx:96f0fa9b25a870ec5920ee2eaf69e41a6a610a20",
+      "from" : "urn:spdx:88754449ab766a739610b660e117762115fabc9c",
       "relationshipType" : "generates",
-      "spdxId" : "urn:spdx:96f0fa9b25a870ec5920ee2eaf69e41a6a610a20-generates",
-      "to" : [
-        "urn:spdx:routing-kit",
-        "urn:spdx:routing-kit:RoutingKit"
-      ],
-      "type" : "Relationship"
-    },
-    {
-      "creationInfo" : "_:creationInfo",
-      "from" : "urn:spdx:98ef3c98609a1e31b7e157b5b619579001a789d6",
-      "relationshipType" : "generates",
-      "spdxId" : "urn:spdx:98ef3c98609a1e31b7e157b5b619579001a789d6-generates",
+      "spdxId" : "urn:spdx:88754449ab766a739610b660e117762115fabc9c-generates",
       "to" : [
         "urn:spdx:swift-collections",
         "urn:spdx:swift-collections:BasicContainers",
@@ -2399,34 +2408,23 @@
     },
     {
       "creationInfo" : "_:creationInfo",
+      "from" : "urn:spdx:96f0fa9b25a870ec5920ee2eaf69e41a6a610a20",
+      "relationshipType" : "generates",
+      "spdxId" : "urn:spdx:96f0fa9b25a870ec5920ee2eaf69e41a6a610a20-generates",
+      "to" : [
+        "urn:spdx:routing-kit",
+        "urn:spdx:routing-kit:RoutingKit"
+      ],
+      "type" : "Relationship"
+    },
+    {
+      "creationInfo" : "_:creationInfo",
       "from" : "urn:spdx:a18ee16b8039866fd919bdb4e8e906882d4ecc75",
       "relationshipType" : "generates",
       "spdxId" : "urn:spdx:a18ee16b8039866fd919bdb4e8e906882d4ecc75-generates",
       "to" : [
         "urn:spdx:swift-service-lifecycle",
         "urn:spdx:swift-service-lifecycle:ServiceLifecycle"
-      ],
-      "type" : "Relationship"
-    },
-    {
-      "creationInfo" : "_:creationInfo",
-      "from" : "urn:spdx:a8596f0884b694042c57a4c94f55c6df4f88d55c",
-      "relationshipType" : "generates",
-      "spdxId" : "urn:spdx:a8596f0884b694042c57a4c94f55c6df4f88d55c-generates",
-      "to" : [
-        "urn:spdx:swift-configuration",
-        "urn:spdx:swift-configuration:Configuration"
-      ],
-      "type" : "Relationship"
-    },
-    {
-      "creationInfo" : "_:creationInfo",
-      "from" : "urn:spdx:a97308911fec948fd47a3d464465114b648e96b2",
-      "relationshipType" : "generates",
-      "spdxId" : "urn:spdx:a97308911fec948fd47a3d464465114b648e96b2-generates",
-      "to" : [
-        "urn:spdx:multipart-kit",
-        "urn:spdx:multipart-kit:MultipartKit"
       ],
       "type" : "Relationship"
     },
@@ -2503,23 +2501,23 @@
     },
     {
       "creationInfo" : "_:creationInfo",
+      "from" : "urn:spdx:cd1d17ab39db8103d98114b67fe6ee63bb125c2e",
+      "relationshipType" : "generates",
+      "spdxId" : "urn:spdx:cd1d17ab39db8103d98114b67fe6ee63bb125c2e-generates",
+      "to" : [
+        "urn:spdx:swift-configuration",
+        "urn:spdx:swift-configuration:Configuration"
+      ],
+      "type" : "Relationship"
+    },
+    {
+      "creationInfo" : "_:creationInfo",
       "from" : "urn:spdx:d0997351b0c7779017f88e7a93bc30a1878d7f29",
       "relationshipType" : "generates",
       "spdxId" : "urn:spdx:d0997351b0c7779017f88e7a93bc30a1878d7f29-generates",
       "to" : [
         "urn:spdx:swift-service-context",
         "urn:spdx:swift-service-context:ServiceContextModule"
-      ],
-      "type" : "Relationship"
-    },
-    {
-      "creationInfo" : "_:creationInfo",
-      "from" : "urn:spdx:dff8847b09af6ea70b30472bd5c5bc91dd86c830",
-      "relationshipType" : "generates",
-      "spdxId" : "urn:spdx:dff8847b09af6ea70b30472bd5c5bc91dd86c830-generates",
-      "to" : [
-        "urn:spdx:swift-http-api-proposal",
-        "urn:spdx:swift-http-api-proposal:HTTPAPIs"
       ],
       "type" : "Relationship"
     },
