@@ -37,6 +37,18 @@ struct RouteTests {
         }
     }
 
+    @Test("Setting methodNotAllowed after the application has started traps")
+    func testMethodNotAllowedCannotBeSetAfterStart() async {
+        // Read when the router is built at startup.
+        await #expect(processExitsWith: .failure) {
+            do {
+                try await whileServing { $0.routes.methodNotAllowed = true }
+            } catch {
+                print("setup failed rather than trapping: \(error)")
+            }
+        }
+    }
+
     @Test("Registering a route after the application has started traps")
     func testRouteCannotBeRegisteredAfterStart() async {
         // The router is built once at startup, so a route added later never matches.
@@ -327,6 +339,48 @@ struct RouteTests {
                 #expect(res.status == .found)
                 #expect(res.headers[.contentLength] == "0")
                 try #expect(await res.body.data()?.count == 0)
+            }
+        }
+    }
+
+    @Test("A wrong method gets 405 only when methodNotAllowed is on", .bug("https://github.com/vapor/vapor/issues/2816"))
+    func testMethodNotAllowed() async throws {
+        func configure(_ app: Application) {
+            app.get("users", ":id") { _ in "user" }
+            app.delete("users", ":id") { _ in "deleted" }
+            app.post("users") { _ in "created" }
+        }
+
+        // Off by default, so a wrong method doesn't reveal that the path is routed.
+        try await withApp(configure: configure) { app in
+            try await app.testing { client in
+                let put = try await client.send(.put, to: "/users/42")
+                #expect(put.status == .notFound)
+                #expect(put.headers[.allow] == nil)
+            }
+        }
+
+        try await withApp(configure: configure) { app in
+            app.routes.methodNotAllowed = true
+            try await app.testing { client in
+                // GET routes answer HEAD too, so HEAD is listed alongside them.
+                let put = try await client.send(.put, to: "/users/42")
+                #expect(put.status == .methodNotAllowed)
+                #expect(put.headers[.allow] == "DELETE, GET, HEAD")
+
+                let get = try await client.get("/users")
+                #expect(get.status == .methodNotAllowed)
+                #expect(get.headers[.allow] == "POST")
+
+                // HEAD falls back to GET; with neither routed here, it is a 405 as well.
+                let head = try await client.send(.head, to: "/users")
+                #expect(head.status == .methodNotAllowed)
+                #expect(head.headers[.allow] == "POST")
+
+                // A path no method is routed for is still a 404.
+                let missing = try await client.send(.put, to: "/posts/42")
+                #expect(missing.status == .notFound)
+                #expect(missing.headers[.allow] == nil)
             }
         }
     }
