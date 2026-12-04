@@ -341,4 +341,53 @@ final class MiddlewareTests: XCTestCase {
 
         try await scopedApp.asyncShutdown()
     }
+
+    func testApplicationTracerSetterIsUsedByNewRequests() async throws {
+        let app = try await Application.make(.testing)
+        let tracer = TestTracer()
+        // Set the tracer after creation. No `withTracer` scope is active.
+        app.tracer = tracer
+
+        app.grouped(TracingMiddleware()).get("appTracer") { _ async throws -> String in "done" }
+
+        try await app.testable().test(.GET, "appTracer") { res async in
+            XCTAssertEqual(res.status, .ok)
+        }
+
+        XCTAssertEqual(tracer.spans.map(\.operationName), ["GET /appTracer"])
+
+        try await app.asyncShutdown()
+    }
+
+    func testRequestTracerSetterOverridesApplicationTracer() async throws {
+        struct SetTracerMiddleware: AsyncMiddleware {
+            let tracer: TestTracer
+
+            func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
+                request.tracer = self.tracer
+                return try await next.respond(to: request)
+            }
+        }
+
+        let app = try await Application.make(.testing)
+        let appTracer = TestTracer()
+        let requestTracer = TestTracer()
+        app.tracer = appTracer
+        app.traceAutoPropagation = true
+
+        // `SetTracerMiddleware` runs first. `TracingMiddleware` and the handler then use the request's tracer.
+        app.grouped(SetTracerMiddleware(tracer: requestTracer)).grouped(TracingMiddleware())
+            .get("requestTracer") { _ async throws -> String in
+                try await withSpan("handler") { _ in "done" }
+            }
+
+        try await app.testable().test(.GET, "requestTracer") { res async in
+            XCTAssertEqual(res.status, .ok)
+        }
+
+        XCTAssertTrue(appTracer.spans.isEmpty)
+        XCTAssertEqual(requestTracer.spans.map(\.operationName).sorted(), ["GET /requestTracer", "handler"])
+
+        try await app.asyncShutdown()
+    }
 }
