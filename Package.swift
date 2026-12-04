@@ -85,7 +85,8 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-http-types", from: "1.7.0"),
 
         // Common data structures
-        .package(url: "https://github.com/apple/swift-collections", from: "1.7.1"),
+        // Work around the SwiftPM bug until https://github.com/swiftlang/swift-package-manager/pull/10726 is shipped.
+        .package(url: "https://github.com/apple/swift-collections", exact: "1.7.6"),
 
         // X509 certificate types for the Swift ecosystem
         .package(url: "https://github.com/apple/swift-certificates.git", from: "1.21.0"),
