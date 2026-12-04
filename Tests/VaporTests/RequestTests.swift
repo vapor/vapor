@@ -6,7 +6,6 @@ import NIOCore
 import NIOFoundationEssentialsCompat
 import NIOHTTP1
 import NIOHTTPTypesHTTP1
-import NIOPosix
 import RoutingKit
 import Synchronization
 import Testing
@@ -239,7 +238,7 @@ struct RequestTests {
                     headers: [:],
                     body: .byteBuffer(upload))
                 let delegate = ResponseDelegate(bytesTheClientSent: bytesTheClientSent)
-                let httpClient = HTTPClient(eventLoopGroup: MultiThreadedEventLoopGroup.singleton)
+                let httpClient = HTTPClient()
                 // No deadline: the request ends when the test cancels it, once the server has shown
                 // it is holding the first chunk. A deadline was a guess at how long the server takes
                 // to get there, and a loaded machine outlasted it before the handler had even run.

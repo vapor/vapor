@@ -1,5 +1,4 @@
 import Logging
-import NIOCore
 import NIOFoundationEssentialsCompat
 import _NIOFileSystem
 

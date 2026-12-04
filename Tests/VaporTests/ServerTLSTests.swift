@@ -6,7 +6,6 @@ import Logging
 import NIOCertificateReloading
 import NIOCore
 import NIOHTTP1
-import NIOHTTPTypes
 import NIOPosix
 import NIOSSL
 import RoutingKit
