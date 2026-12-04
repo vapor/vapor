@@ -1,6 +1,7 @@
 import AsyncHTTPClient
 import Foundation
 import Logging
+import NIOPosix
 import Synchronization
 
 @testable public import Vapor
@@ -154,6 +155,7 @@ struct LiveTestClient: TestClient {
         }
 
         let http = HTTPClient(
+            eventLoopGroup: MultiThreadedEventLoopGroup.singleton,
             configuration: configuration,
             backgroundActivityLogger: Logger.current
         )

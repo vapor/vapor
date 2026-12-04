@@ -1,6 +1,5 @@
 import AsyncHTTPClient
 import NIOCore
-import NIOFoundationEssentialsCompat
 import NIOHTTP1
 import RoutingKit
 import Testing
