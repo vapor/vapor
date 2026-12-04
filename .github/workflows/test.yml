@@ -7,35 +7,35 @@ on:
   push: { branches: [main, vapor5] }
 
 jobs:
-  # test-providers:
-  #   permissions:
-  #     contents: read
-  #   if: ${{ !(github.event.pull_request.draft || false) }}
-  #   strategy:
-  #     fail-fast: false
-  #     matrix:
-  #       provider:
-  #         - vapor/jwt
-  #         - vapor/fluent
-  #         - vapor/leaf
-  #         - vapor/queues
-  #         - vapor/apns
-  #   runs-on: ubuntu-latest
-  #   container: swift:6.2
-  #   steps:
-  #     - name: Check out Vapor
-  #       uses: actions/checkout@v7
-  #       with:
-  #         path: vapor
-  #     - name: Check out provider
-  #       uses: actions/checkout@v7
-  #       with:
-  #         repository: ${{ matrix.provider }}
-  #         path: provider
-  #     - name: Use local Vapor
-  #       run: swift package --package-path ./provider edit vapor --path ./vapor
-  #     - name: Run tests
-  #       run: swift test --package-path ./provider
+  test-providers:
+    permissions:
+      contents: read
+    if: ${{ !(github.event.pull_request.draft || false) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        provider:
+          # - vapor/jwt
+          # - vapor/fluent
+          - vapor/leaf
+          # - vapor/queues
+          # - vapor/apns
+    runs-on: ubuntu-latest
+    container: swift:6.4
+    steps:
+      - name: Check out Vapor
+        uses: actions/checkout@v7
+        with:
+          path: vapor
+      - name: Check out provider
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ matrix.provider }}
+          path: provider
+      - name: Use local Vapor
+        run: swift package --package-path ./provider edit vapor --path "$GITHUB_WORKSPACE/vapor"
+      - name: Run tests
+        run: swift test --package-path ./provider
 
   unit-tests:
     permissions:
