@@ -20,6 +20,7 @@ import X509
 
 #if UnstableHTTP3
 import NIOQUIC
+import NIOHTTPTypes
 #endif
 
 @Suite("Server TLS Tests")
