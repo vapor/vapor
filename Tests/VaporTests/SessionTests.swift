@@ -258,22 +258,22 @@ actor MockKeyedCache: SessionDriver {
         self.ops = []
     }
 
-    func createSession(_ data: SessionData, for request: Request) async throws -> SessionID {
+    func createSession(_ data: SessionData) async throws -> SessionID {
         self.ops.append("create \(data)")
         return .init(string: "a")
     }
 
-    func readSession(_ sessionID: SessionID, for request: Request) async throws -> SessionData? {
+    func readSession(_ sessionID: SessionID) async throws -> SessionData? {
         self.ops.append("read \(sessionID)")
         return SessionData()
     }
 
-    func updateSession(_ sessionID: SessionID, to data: SessionData, for request: Request) async throws -> SessionID {
+    func updateSession(_ sessionID: SessionID, to data: SessionData) async throws -> SessionID {
         self.ops.append("update \(sessionID) to \(data)")
         return sessionID
     }
 
-    func deleteSession(_ sessionID: SessionID, for request: Request) async throws {
+    func deleteSession(_ sessionID: SessionID) async throws {
         self.ops.append("delete \(sessionID)")
         return
     }

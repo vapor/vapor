@@ -40,7 +40,7 @@ public final class SessionsMiddleware: Middleware {
         if let cookieValue = request.cookies[self.configuration.cookieName] {
             // A cookie value exists, get the session for it.
             let id = SessionID(string: cookieValue.string)
-            if let data = try await self.session.readSession(id, for: request) {
+            if let data = try await self.session.readSession(id) {
                 // Session found, restore data and id.
                 request.sessionCache.storage.withLock { $0.session = .init(id: id, data: data) }
             } else {
@@ -62,17 +62,17 @@ public final class SessionsMiddleware: Middleware {
             let sessionID: SessionID
             if let id = session.id {
                 // A cookie exists, just update this session.
-                sessionID = try await self.session.updateSession(id, to: session.data, for: request)
+                sessionID = try await self.session.updateSession(id, to: session.data)
             } else {
                 // No cookie, this is a new session.
-                sessionID = try await self.session.createSession(session.data, for: request)
+                sessionID = try await self.session.createSession(session.data)
             }
             response.cookies[self.configuration.cookieName] = self.configuration.cookieFactory(sessionID)
         } else if let cookieValue = request.cookies[self.configuration.cookieName] {
             // The request had a session cookie, but now there is no valid session.
             // we need to perform cleanup.
             let id = SessionID(string: cookieValue.string)
-            try await self.session.deleteSession(id, for: request)
+            try await self.session.deleteSession(id)
             response.cookies[self.configuration.cookieName] = .expired
         }
         return response
