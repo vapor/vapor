@@ -6,7 +6,6 @@ import Logging
 import NIOCertificateReloading
 import NIOCore
 import NIOHTTP1
-import NIOHTTPTypes
 import NIOPosix
 import NIOSSL
 import RoutingKit
@@ -21,6 +20,7 @@ import X509
 
 #if UnstableHTTP3
 import NIOQUIC
+import NIOHTTPTypes
 #endif
 
 @Suite("Server TLS Tests")
