@@ -8,20 +8,32 @@ on:
 
 jobs:
   test-providers:
+    name: test-providers (${{ matrix.provider }})
     permissions:
       contents: read
     if: ${{ !(github.event.pull_request.draft || false) }}
     strategy:
       fail-fast: false
       matrix:
-        provider:
-          # - vapor/jwt
-          # - vapor/fluent
-          - vapor/leaf
-          # - vapor/queues
-          - vapor/valkey
+        include:
+          # - provider: vapor/jwt
+          # - provider: vapor/fluent
+          - provider: vapor/leaf
+          # - provider: vapor/queues
+          - provider: vapor/valkey
+            services:
+              valkey:
+                image: valkey/valkey:8.0
+                options: >-
+                  --health-cmd "valkey-cli ping"
+                  --health-interval 2s
+                  --health-timeout 3s
+                  --health-retries 15
+            env:
+              VALKEY_HOSTNAME: valkey
     runs-on: ubuntu-latest
     container: swift:6.4
+    services: ${{ matrix.services || fromJSON('{}') }}
     steps:
       - name: Check out Vapor
         uses: actions/checkout@v7
@@ -35,6 +47,7 @@ jobs:
       - name: Use local Vapor
         run: swift package --package-path ./provider edit vapor --path "$GITHUB_WORKSPACE/vapor"
       - name: Run tests
+        env: ${{ matrix.env || fromJSON('{}') }}
         run: swift test --package-path ./provider
 
   unit-tests:
