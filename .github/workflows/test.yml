@@ -19,6 +19,7 @@ jobs:
           # - vapor/fluent
           - vapor/leaf
           # - vapor/queues
+          - vapor/valkey
     runs-on: ubuntu-latest
     container: swift:6.4
     steps:
