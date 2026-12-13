@@ -56,7 +56,7 @@ struct BaseNTests {
         #expect(Array(decodingBase64: "Zm9vYmFy").map { String(decoding: $0, as: UTF8.self) } == "foobar")
 
         // Differential check: >512-byte fast path (decode64) must match <=512-byte path (decode)
-        let prefix512 = String(repeating: "AAAA", count: 128) // 512 bytes
+        let prefix512 = String(repeating: "AAAA", count: 128)  // 512 bytes
         // 1. Canonical Base64 must reject missing padding even when > 512 bytes
         #expect(Array(decodingBase64: "Zg") == nil)
         #expect(Array(decodingBase64: prefix512 + "Zg") == nil)

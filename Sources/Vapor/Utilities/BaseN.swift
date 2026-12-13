@@ -197,7 +197,8 @@ public struct BaseNEncoding: Sendable {
     @inlinable
     public func decode(_ encoded: Span<UInt8>) -> [UInt8]? {
         switch self.bits {
-        case 6 where encoded.count > 512 && self.ignores.isEmpty: return BaseNEncoding.decode64(encoded, using: self.reverseTable, checkPad: self.pad != nil)
+        case 6 where encoded.count > 512 && self.ignores.isEmpty:
+            return BaseNEncoding.decode64(encoded, using: self.reverseTable, checkPad: self.pad != nil)
         case let n: return BaseNEncoding.decode(encoded, base: n, using: self.reverseTable, checkPad: self.pad != nil)
         }
     }
