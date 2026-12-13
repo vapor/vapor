@@ -37,10 +37,14 @@ struct BaseNTests {
         #expect(Data(base32Encoded: "AeBa-GbA") == data)
         #expect(Data(base32Encoded: data.base64EncodedString()) == nil)
 
-        // Pure-padding strings with no payload bytes must fail canonical decoding
+        // Pure-padding and invalid-length strings must fail canonical decoding
         #expect(Array(decodingBase32: "=======") == nil)
         #expect(Array(decodingBase32: "========") == nil)
         #expect(Array(decodingBase32: "=") == nil)
+        #expect(Array(decodingBase32: "A") == nil)
+        #expect(Array(decodingBase32: "AAA======") == nil)
+        #expect(Array(decodingBase32: "AAAAAA===") == nil)
+        #expect(Array(decodingBase32: "AAAAAAAAA") == nil)
     }
 
     @Test("Base 64 Tests")
@@ -62,10 +66,13 @@ struct BaseNTests {
         #expect(Array(decodingBase64: "Zm9vYmE=").map { String(decoding: $0, as: UTF8.self) } == "fooba")
         #expect(Array(decodingBase64: "Zm9vYmFy").map { String(decoding: $0, as: UTF8.self) } == "foobar")
 
-        // Pure-padding strings with no payload bytes must fail canonical decoding
+        // Pure-padding and invalid-length strings must fail canonical decoding
         #expect(Array(decodingBase64: "===") == nil)
         #expect(Array(decodingBase64: "====") == nil)
         #expect(Array(decodingBase64: "=") == nil)
+        #expect(Array(decodingBase64: "A") == nil)
+        #expect(Array(decodingBase64: "A===") == nil)
+        #expect(Array(decodingBase64: "AAAAA") == nil)
     }
 
     /// This is six ASCII alphabetic characters, followed by one low and one high control character,

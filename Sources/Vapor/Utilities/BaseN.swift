@@ -105,6 +105,7 @@ public struct BaseNEncoding: Sendable {
                     }
                 }
             }
+            guard bufBits < bits else { throw BreakLoopError() }
             guard !checkPad || seenPad == self.padding(for: bits, count: self.sizeEnc(for: bits, count: span.count)) else {
                 throw BreakLoopError()
             }  // require exact padding
