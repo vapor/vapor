@@ -132,29 +132,7 @@ extension RoutesBuilder {
         }
     }
 
-    @discardableResult
-    public func on(
-        _ method: HTTPRequest.Method,
-        _ path: PathComponent...,
-        maxBodySize: ByteCount? = nil,
-        routeDescription: String? = nil,
-        use closure: @Sendable @escaping (Request) async throws -> some ResponseEncodable
-    ) -> Route {
-        self.on(method, path, maxBodySize: maxBodySize, routeDescription: routeDescription, info: RouteInfo(), use: closure)
-    }
-
-    @discardableResult
-    public func on(
-        _ method: HTTPRequest.Method,
-        _ path: [PathComponent],
-        maxBodySize: ByteCount? = nil,
-        routeDescription: String? = nil,
-        use closure: @Sendable @escaping (Request) async throws -> some ResponseEncodable
-    ) -> Route {
-        self.on(method, path, maxBodySize: maxBodySize, routeDescription: routeDescription, info: RouteInfo(), use: closure)
-    }
-
-    /// Registers `closure` for `method` at `path`, recording `info` about the route.
+    /// Registers `closure` for `method` at `path`.
     ///
     /// The returned route is the one handed to this builder; the builders it passes through may
     /// add to it, so `Application/routes` holds the route as registered.
@@ -169,13 +147,13 @@ extension RoutesBuilder {
         _ path: PathComponent...,
         maxBodySize: ByteCount? = nil,
         routeDescription: String? = nil,
-        info: RouteInfo,
+        info: RouteInfo = RouteInfo(),
         use closure: @Sendable @escaping (Request) async throws -> some ResponseEncodable
     ) -> Route {
         self.on(method, path, maxBodySize: maxBodySize, routeDescription: routeDescription, info: info, use: closure)
     }
 
-    /// Registers `closure` for `method` at `path`, recording `info` about the route.
+    /// Registers `closure` for `method` at `path`.
     ///
     /// The returned route is the one handed to this builder; the builders it passes through may
     /// add to it, so `Application/routes` holds the route as registered.
@@ -190,7 +168,7 @@ extension RoutesBuilder {
         _ path: [PathComponent],
         maxBodySize: ByteCount? = nil,
         routeDescription: String? = nil,
-        info: RouteInfo,
+        info: RouteInfo = RouteInfo(),
         use closure: @Sendable @escaping (Request) async throws -> some ResponseEncodable
     ) -> Route {
         let responder = BasicResponder { request in
