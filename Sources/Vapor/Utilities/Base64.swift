@@ -51,9 +51,9 @@ extension BaseNEncoding {
         }
     }
 
-    /// Specialization of ``decode(_:base:using:)`` for Base64 with no ignores and optional padding.
+    /// Specialization of ``decode(_:base:using:)`` for Base64 with no ignores.
     @inlinable
-    internal static func decode64(_ encoded: Span<UInt8>, using mapping: [UInt8]) -> [UInt8]? {
+    internal static func decode64(_ encoded: Span<UInt8>, using mapping: [UInt8], checkPad: Bool) -> [UInt8]? {
         guard !encoded.isEmpty else { return [] }
         let outlen = self.sizeDec(for: 6, count: encoded.count)
 
@@ -70,11 +70,11 @@ extension BaseNEncoding {
                     p.append(UInt8(truncatingIfNeeded: ((w &>> 12) & 0xf0) | ((w &>> 10) & 0x0f)))
                     p.append(UInt8(truncatingIfNeeded: ((w &>> 2) & 0xc0) | (w & 0x3f)))
                     idx &+= 4
-                } else if w & 0b11000000_11000000_11000000_11000000 == 0b00000000_00000000_00000000_10000000, idx &+ 4 == encoded.count {
+                } else if w & 0b11000000_11000000_11000011_11000000 == 0b00000000_00000000_00000000_10000000, idx &+ 4 == encoded.count {
                     p.append(UInt8(truncatingIfNeeded: (w &>> 22) | ((w &>> 20) & 0x3)))
                     p.append(UInt8(truncatingIfNeeded: ((w &>> 12) & 0xf0) | ((w &>> 10) & 0x0f)))
                     idx &+= 4
-                } else if w & 0b11000000_11000000_11000000_11000000 == 0b00000000_00000000_10000000_10000000, idx &+ 4 == encoded.count {
+                } else if w & 0b11000000_11001111_11000000_11000000 == 0b00000000_00000000_10000000_10000000, idx &+ 4 == encoded.count {
                     p.append(UInt8(truncatingIfNeeded: (w &>> 22) | ((w &>> 20) & 0x3)))
                     idx &+= 4
                 } else {
@@ -83,13 +83,15 @@ extension BaseNEncoding {
             }
             switch encoded.count &- idx {
             case 3:
+                guard !checkPad else { throw BreakLoopError() }
                 w = get(0) | get(1) | get(2)
-                guard w & 0b11000000_11000000_11000000_11111111 == 0 else { throw BreakLoopError() }
+                guard w & 0b11000000_11000000_11000011_11111111 == 0 else { throw BreakLoopError() }
                 p.append(UInt8(truncatingIfNeeded: (w &>> 22) | ((w &>> 20) & 0x3)))
                 p.append(UInt8(truncatingIfNeeded: ((w &>> 12) & 0xf0) | ((w &>> 10) & 0x0f)))
             case 2:
+                guard !checkPad else { throw BreakLoopError() }
                 w = get(0) | get(1)
-                guard w & 0b11000000_11000000_11111111_11111111 == 0 else { throw BreakLoopError() }
+                guard w & 0b11000000_11001111_11111111_11111111 == 0 else { throw BreakLoopError() }
                 p.append(UInt8(truncatingIfNeeded: (w &>> 22) | ((w &>> 20) & 0x3)))
             case 0:
                 break
