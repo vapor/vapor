@@ -28,8 +28,7 @@ public struct MemorySessions: SessionDriver, Sendable {
     }
 
     public func createSession(
-        _ data: SessionData,
-        for request: Request
+        _ data: SessionData
     ) async throws -> SessionID {
         let sessionID = self.generateID()
         await self.storage.set(sessionID, to: data)
@@ -37,24 +36,21 @@ public struct MemorySessions: SessionDriver, Sendable {
     }
 
     public func readSession(
-        _ sessionID: SessionID,
-        for request: Request
+        _ sessionID: SessionID
     ) async throws -> SessionData? {
         await self.storage.get(sessionID)
     }
 
     public func updateSession(
         _ sessionID: SessionID,
-        to data: SessionData,
-        for request: Request
+        to data: SessionData
     ) async throws -> SessionID {
         await self.storage.set(sessionID, to: data)
         return sessionID
     }
 
     public func deleteSession(
-        _ sessionID: SessionID,
-        for request: Request
+        _ sessionID: SessionID
     ) async throws {
         await self.storage.set(sessionID, to: nil)
     }
