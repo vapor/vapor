@@ -16,6 +16,39 @@ public struct Validations: Sendable {
     ) {
         self.storage.append(.init(key: key, required: required, validator: validator, customFailureDescription: customFailureDescription))
     }
+
+    /// Adds a validation that runs against the complete decoded content.
+    ///
+    /// Use this overload when a validation depends on more than one property. The supplied type is decoded
+    /// from the content passed to ``validate(request:)``, ``validate(query:)``, or ``validate(json:)``.
+    /// It can be the complete content type or a type containing only the properties needed by the validation.
+    ///
+    ///     validations.add(
+    ///         "location",
+    ///         validating: Item.self,
+    ///         is: .custom("contains a location description or photo URL") { item in
+    ///             item.locationDescription != nil || item.locationPhotoURL != nil
+    ///         }
+    ///     )
+    ///
+    /// - Parameters:
+    ///   - key: A label for results and error messages. It need not exist in the content.
+    ///   - type: The type to decode and validate.
+    ///   - validator: The validator to run against the decoded content.
+    ///   - customFailureDescription: An optional description to use when the validation fails.
+    public mutating func add<T>(
+        _ key: ValidationKey,
+        validating type: T.Type,
+        is validator: Validator<T>,
+        customFailureDescription: String? = nil
+    ) {
+        self.storage.append(.init(
+            key: key,
+            validating: type,
+            validator: validator,
+            customFailureDescription: customFailureDescription
+        ))
+    }
     
     public mutating func add(
         _ key: ValidationKey,
