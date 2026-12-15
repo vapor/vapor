@@ -56,18 +56,23 @@ func routes(_ app: Application) async throws {
         return ["foo": "bar"]
     }
 
-    #warning("TODO")
-    //    app.webSocket("ws") { req, ws in
-    //        ws.onText { ws, text in
-    //            ws.send(text.reversed())
-    //            if text == "close" {
-    //                ws.close(promise: nil)
-    //            }
-    //        }
-    //
-    //        let ip = req.remoteAddress?.description ?? "<no ip>"
-    //        ws.send("Hello 👋 \(ip)")
-    //    }
+    #if WebSockets
+    // Connect to ws://127.0.0.1:<listening-port>/ws. Send "close" to finish the conversation.
+    app.webSocket("ws") { request, socket in
+        let peer = request.remoteAddress?.description ?? "there"
+        try await socket.send("Hello 👋 \(peer)")
+        for try await message in socket.messages {
+            switch message {
+            case .text("close"):
+                return
+            case .text(let text):
+                try await socket.send(String(text.reversed()))
+            case .binary(let bytes):
+                try await socket.send(bytes)
+            }
+        }
+    }
+    #endif
 
     app.on(.post, "file") { req in
         try await req.body.forEachChunk { part in

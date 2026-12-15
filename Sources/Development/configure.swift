@@ -11,9 +11,16 @@ import Foundation
 
 func configure(_ app: Application) async throws {
     app.serverConfiguration.address = .hostname("127.0.0.1", port: 0)
+    #if WebSockets
+    // Advertise Extended CONNECT on the TLS listeners that support HTTP/2 or HTTP/3.
+    app.serverConfiguration.enableWebSocketConnect = true
+    #endif
     switch app.environment {
     case .tls:
         app.serverConfiguration.port = 8443
+        #if WebSockets
+        app.serverConfiguration.httpVersions = [.http1_1, .http2]
+        #endif
         let privateKey = try Certificate.PrivateKey(pemEncoded: TLSData.sampleServerPrivateKeyPEM)
         let certChain = [try Certificate(pemEncoded: TLSData.sampleServerCertificatePEM)]
         app.serverConfiguration.tlsConfiguration = .inMemory(certificateChain: certChain, privateKey: privateKey)
