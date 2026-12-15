@@ -33,7 +33,18 @@ struct BaseNTests {
         let data = Data([1, 2, 3, 4])
         #expect(data.base32EncodedString() == "AEBAGBA")
         #expect(Data(base32Encoded: "AEBAGBA") == data)
+        #expect(Data(base32Encoded: "aebagba") == data)
+        #expect(Data(base32Encoded: "AeBa-GbA") == data)
         #expect(Data(base32Encoded: data.base64EncodedString()) == nil)
+
+        // Pure-padding and invalid-length strings must fail canonical decoding
+        #expect(Array(decodingBase32: "=======") == nil)
+        #expect(Array(decodingBase32: "========") == nil)
+        #expect(Array(decodingBase32: "=") == nil)
+        #expect(Array(decodingBase32: "A") == nil)
+        #expect(Array(decodingBase32: "AAA======") == nil)
+        #expect(Array(decodingBase32: "AAAAAA===") == nil)
+        #expect(Array(decodingBase32: "AAAAAAAAA") == nil)
     }
 
     @Test("Base 64 Tests")
@@ -54,6 +65,14 @@ struct BaseNTests {
         #expect(Array(decodingBase64: "Zm9vYg==").map { String(decoding: $0, as: UTF8.self) } == "foob")
         #expect(Array(decodingBase64: "Zm9vYmE=").map { String(decoding: $0, as: UTF8.self) } == "fooba")
         #expect(Array(decodingBase64: "Zm9vYmFy").map { String(decoding: $0, as: UTF8.self) } == "foobar")
+
+        // Pure-padding and invalid-length strings must fail canonical decoding
+        #expect(Array(decodingBase64: "===") == nil)
+        #expect(Array(decodingBase64: "====") == nil)
+        #expect(Array(decodingBase64: "=") == nil)
+        #expect(Array(decodingBase64: "A") == nil)
+        #expect(Array(decodingBase64: "A===") == nil)
+        #expect(Array(decodingBase64: "AAAAA") == nil)
 
         // Differential check: >512-byte fast path (decode64) must match <=512-byte path (decode)
         let prefix512 = String(repeating: "AAAA", count: 128)  // 512 bytes

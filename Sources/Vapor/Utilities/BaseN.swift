@@ -15,6 +15,7 @@ public struct BaseNEncoding: Sendable {
     /// For a given base and count, calculate the number of values needed to encode the given count of bytes.
     @inlinable
     internal static func sizeEnc(for bits: Int, count: Int) -> Int {
+        guard count > 0 else { return 0 }
         let outputs = 8 >> bits.trailingZeroBitCount
         let inputs = bits >> bits.trailingZeroBitCount  // number of output values per input bytes
         return ((count * outputs - 1) / inputs) + 1  // Integer division rounding away from zero
@@ -104,6 +105,7 @@ public struct BaseNEncoding: Sendable {
                     }
                 }
             }
+            guard bufBits < bits else { throw BreakLoopError() }
             guard !checkPad || seenPad == self.padding(for: bits, count: self.sizeEnc(for: bits, count: span.count)) else {
                 throw BreakLoopError()
             }  // require exact padding
