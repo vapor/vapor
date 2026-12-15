@@ -126,6 +126,11 @@ final class NIOHTTPServerAdapter: Server, Sendable {
             transportSecurity = .plaintext
         }
 
+        #if WebSockets
+        let enableConnectProtocol = self.context.configuration.value.enableWebSocketConnect
+        #else
+        let enableConnectProtocol = false
+        #endif
         var supportedHTTPVersions = Set<NIOHTTPServerConfiguration.HTTPVersion>()
         var gracefulShutdown = NIOHTTPServerConfiguration.GracefulShutdownConfiguration.defaults
         for httpVersion in self.context.configuration.value.httpVersions {
@@ -138,7 +143,8 @@ final class NIOHTTPServerAdapter: Server, Sendable {
                         config: .init(
                             maxFrameSize: config.maxFrameSize,
                             targetWindowSize: config.targetWindowSize,
-                            maxConcurrentStreams: config.maxConcurrentStreams
+                            maxConcurrentStreams: config.maxConcurrentStreams,
+                            enableConnectProtocol: enableConnectProtocol
                         )
                     )
                 )
@@ -173,6 +179,7 @@ final class NIOHTTPServerAdapter: Server, Sendable {
                     }
 
                 var connectionSettings: NIOHTTPServerConfiguration.HTTP3.ConnectionSettings = .defaults
+                connectionSettings.enableConnectProtocol = enableConnectProtocol
                 connectionSettings.qpackMaximumTableCapacity = config.connectionSettings.qpackMaximumTableCapacity
                 connectionSettings.qpackBlockedStreams = config.connectionSettings.qpackBlockedStreams
                 connectionSettings.maximumFieldSectionSize = config.connectionSettings.maximumFieldSectionSize
@@ -248,7 +255,7 @@ final class NIOHTTPServerAdapter: Server, Sendable {
 
             Logger.current.notice(
                 "Server started",
-                metadata: ["host": "\(address.host)", "port": "\(address.port)"])
+                metadata: ["host": "\(address.host ?? "")", "port": "\(address.port.map(String.init) ?? "")"])
 
             // Wait for serve() to complete (blocks until shutdown/cancellation)
             try await group.next()

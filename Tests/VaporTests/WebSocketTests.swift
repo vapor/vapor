@@ -1,132 +1,703 @@
 #if WebSockets
-import VaporTesting
-import Vapor
-import Testing
-// Disable until we need it
-//import WebSocketKit
+import Foundation
+import HTTPTypes
+import Logging
+import NIOHTTP1
+import NIOWebSocket
 import RoutingKit
+import ServiceLifecycle
+import Testing
+import Vapor
+import VaporTesting
 
-@Suite("Websocket Tests", .disabled())
+@Suite("WebSocket Tests")
 struct WebSocketTests {
-    //    @Test("Test WebSocket Client")
-    //    func testWebSocketClient() async throws {
-    //        try await withApp(configReader: testConfigReader) { app in
-    //            app.serverConfiguration.address = .hostname("127.0.0.1", port: 0)
-    //
-    //            app.webSocket("echo") { req, ws in
-    //                ws.onText { ws.send($1) }
-    //            }
-    //            // TODO: Update to structured concurrency pattern when re-enabling
-    //            // try await app.server.run()
-    //
-    //            let port = try #require(await app.server.listeningAddress.port)
-    //            let promise = MultiThreadedEventLoopGroup.singleton.next().makePromise(of: String.self)
-    //            try await WebSocket.connect(
-    //                to: "ws://localhost:\(port)/echo",
-    //                on: MultiThreadedEventLoopGroup.singleton.any()
-    //            ) { ws in
-    //                ws.send("Hello, world!")
-    //                ws.onText { ws, text in
-    //                    promise.succeed(text)
-    //                    ws.close().cascadeFailure(to: promise)
-    //                }
-    //            }
-    //
-    //            let string = try await promise.futureResult.get()
-    //            #expect(string == "Hello, world!")
-    //        }
-    //    }
-    //
-    //    @Test("Test WebSocket 404", .bug("https://github.com/vapor/vapor/issues/1997"))
-    //    func testWebSocket404() async throws {
-    //        try await withApp(configReader: testConfigReader) { app in
-    //            app.serverConfiguration.address = .hostname("127.0.0.1", port: 0)
-    //
-    //            app.webSocket("bar") { req, ws in
-    //                ws.close(promise: nil)
-    //            }
-    //
-    //            // TODO: Update to structured concurrency pattern when re-enabling
-    //            // try await app.server.run()
-    //
-    //            let port = try #require(await app.server.listeningAddress.port)
-    //            await #expect(performing: {
-    //                try await WebSocket.connect(
-    //                    to: "ws://localhost:\(port)/foo",
-    //                    on: MultiThreadedEventLoopGroup.singleton.any()
-    //                ) { _ in  }
-    //            }, throws: { error in
-    //                guard let error = error as? WebSocketClient.Error else {
-    //                    return false
-    //                }
-    //                if case .invalidResponseStatus(let head) = error {
-    //                    return head.status == .notFound
-    //                } else {
-    //                    return false
-    //                }
-    //            })
-    //        }
-    //    }
-    //
-    //    @Test("Test WebSocket Server", .bug("https://github.com/vapor/vapor/issues/2009"))
-    //    func testWebSocketServer() async throws {
-    //        try await withApp(configReader: testConfigReader) { app in
-    //            app.webSocket("foo") { req, ws in
-    //                ws.send("foo")
-    //                ws.close(promise: nil)
-    //            }
-    //            app.serverConfiguration.address = .hostname("127.0.0.1", port: 0)
-    //
-    //            // TODO: Update to structured concurrency pattern when re-enabling
-    //            // try await app.server.run()
-    //
-    //            let port = try #require(await app.server.listeningAddress.port)
-    //            let promise = MultiThreadedEventLoopGroup.singleton.any().makePromise(of: String.self)
-    //            WebSocket.connect(
-    //                to: "ws://localhost:\(port)/foo",
-    //                on: MultiThreadedEventLoopGroup.singleton.any()
-    //            ) { ws in
-    //                // do nothing
-    //                ws.onText { ws, string in
-    //                    promise.succeed(string)
-    //                }
-    //            }.cascadeFailure(to: promise)
-    //
-    //            let string = try await promise.futureResult.get()
-    //            #expect(string == "foo")
-    //        }
-    //    }
-    //
-    //    @Test("Test Manual Upgrade to WebSocket")
-    //    func testManualUpgradeToWebSocket() async throws {
-    //        try await withApp(configReader: testConfigReader) { app in
-    //            app.serverConfiguration.address = .hostname("127.0.0.1", port: 0)
-    //
-    //            app.get("foo") { req in
-    //                return req.webSocket { req, ws in
-    //                    ws.send("foo")
-    //                    ws.close(promise: nil)
-    //                }
-    //            }
-    //
-    //            // TODO: Update to structured concurrency pattern when re-enabling
-    //            // try await app.server.run()
-    //
-    //            let port = try #require(await app.server.listeningAddress.port)
-    //            let promise = MultiThreadedEventLoopGroup.singleton.any().makePromise(of: String.self)
-    //            WebSocket.connect(
-    //                to: "ws://localhost:\(port)/foo",
-    //                on: MultiThreadedEventLoopGroup.singleton.any()
-    //            ) { ws in
-    //                ws.onText { ws, string in
-    //                    promise.succeed(string)
-    //                }
-    //            }.cascadeFailure(to: promise)
-    //
-    //            let string = try await promise.futureResult.get()
-    //
-    //            #expect(string == "foo")
-    //        }
-    //    }
+    // MARK: Ported from Vapor 4
+
+    @Test("Test WebSocket Client")
+    func testWebSocketClient() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("echo") { req, ws in
+                for try await message in ws.messages {
+                    try await ws.send(message)
+                }
+            }
+
+            try await withRunningServer(app) { port in
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/echo") { socket in
+                    try await socket.send(text: "Hello, world!")
+                    let echo = try await socket.next()
+                    try await socket.close()
+                    // The server answers the Close frame, then closes the connection.
+                    return [echo, try await socket.next(), try await socket.next()]
+                }
+                #expect(events == [.text("Hello, world!"), .close(code: 1000), nil])
+            }
+        }
+    }
+
+    @Test("Test WebSocket 404", .bug("https://github.com/vapor/vapor/issues/1997"))
+    func testWebSocket404() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("bar") { req, ws in
+                try await ws.close()
+            }
+
+            try await withRunningServer(app) { port in
+                let refusal = await #expect(throws: TestWebSocketClient.UpgradeRefused.self) {
+                    try await TestWebSocketClient.withWebSocket(port: port, path: "/foo") { _ in }
+                }
+                #expect(refusal?.status == .notFound)
+            }
+        }
+    }
+
+    @Test("Test WebSocket Server", .bug("https://github.com/vapor/vapor/issues/2009"))
+    func testWebSocketServer() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("foo") { req, ws in
+                try await ws.send("foo")
+                try await ws.close()
+            }
+
+            try await withRunningServer(app) { port in
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/foo") { socket in
+                    let message = try await socket.next()
+                    let close = try await socket.next()
+                    // Answering the server's Close frame is what lets it close the connection.
+                    try await socket.close()
+                    return [message, close, try await socket.next()]
+                }
+                #expect(events == [.text("foo"), .close(code: 1000), nil])
+            }
+        }
+    }
+
+    @Test("Test Manual Upgrade to WebSocket")
+    func testManualUpgradeToWebSocket() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.get("foo") { req in
+                try req.webSocket { req, ws in
+                    try await ws.send("foo")
+                    try await ws.close()
+                }
+            }
+
+            try await withRunningServer(app) { port in
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/foo") { socket in
+                    let message = try await socket.next()
+                    let close = try await socket.next()
+                    try await socket.close()
+                    return [message, close, try await socket.next()]
+                }
+                #expect(events == [.text("foo"), .close(code: 1000), nil])
+            }
+        }
+    }
+
+    // MARK: Closing
+
+    @Test("Returning from the route closes the WebSocket normally")
+    func testReturningClosesTheWebSocket() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("once") { req, ws in
+                try await ws.send("only message")
+            }
+
+            try await withRunningServer(app) { port in
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/once") { socket in
+                    let message = try await socket.next()
+                    let close = try await socket.next()
+                    try await socket.close()
+                    return [message, close, try await socket.next()]
+                }
+                #expect(events == [.text("only message"), .close(code: 1000), nil])
+            }
+        }
+    }
+
+    @Test("A route that throws closes the WebSocket with an internal error")
+    func testThrowingRouteClosesWithInternalError() async throws {
+        struct Failure: Error {}
+
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("fail") { req, ws in
+                throw Failure()
+            }
+
+            try await withRunningServer(app) { port in
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/fail") { socket in
+                    let close = try await socket.next()
+                    try await socket.close(code: 1011)
+                    return [close, try await socket.next()]
+                }
+                #expect(events == [.close(code: 1011), nil])
+            }
+        }
+    }
+
+    @Test("A client that never answers a Close frame is disconnected", .timeLimit(.minutes(1)))
+    func testUnansweredCloseIsTimedOut() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("once", configuration: .init(closeTimeout: .seconds(1))) { _, ws in
+                var messages = ws.messages.makeAsyncIterator()
+                guard try await messages.next() != nil else { return }
+                try await ws.send("only message")
+            }
+
+            try await withRunningServer(app) { port in
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/once") { socket in
+                    // Start the timeout only once the client is ready to read frames.
+                    try await socket.send(text: "start")
+                    return [try await socket.next(), try await socket.next(), try await socket.next()]
+                }
+                #expect(events == [.text("only message"), .close(code: 1000), nil])
+            }
+        }
+    }
+
+    @Test("The route sees the code the client closed with")
+    func testCloseCodeIsReported() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            let (closeCodes, continuation) = AsyncStream.makeStream(of: WebSocket.CloseCode?.self)
+            app.webSocket("close") { req, ws in
+                for try await _ in ws.messages {}
+                continuation.yield(ws.closeCode)
+            }
+
+            try await withRunningServer(app) { port in
+                let echoed = try await TestWebSocketClient.withWebSocket(port: port, path: "/close") { socket in
+                    try await socket.close(code: 4000)
+                    return try await socket.next()
+                }
+                // The server answers with the code it was sent.
+                #expect(echoed == .close(code: 4000))
+                let reported = await closeCodes.first { _ in true }
+                #expect(reported == .some(4000))
+            }
+        }
+    }
+
+    // MARK: Framing
+
+    @Test("Messages of every length encoding survive a round trip")
+    func testEveryLengthEncoding() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("echo") { req, ws in
+                for try await message in ws.messages {
+                    try await ws.send(message)
+                }
+            }
+
+            try await withRunningServer(app) { port in
+                // Either side of each boundary between the 7 bit, 16 bit and 64 bit length encodings.
+                let sizes = [0, 1, 125, 126, 65_535, 65_536, 200_000]
+                try await TestWebSocketClient.withWebSocket(port: port, path: "/echo") { socket in
+                    for size in sizes {
+                        let payload = (0..<size).map { UInt8(truncatingIfNeeded: $0 &* 31) }
+                        try await socket.send(.binary, payload)
+                        let echo = try await socket.next()
+                        #expect(echo == .binary(payload), "A \(size) byte message came back changed")
+                    }
+                    try await socket.close()
+                }
+            }
+        }
+    }
+
+    @Test("A fragmented message is delivered whole, with control frames answered in between")
+    func testFragmentedMessage() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("echo") { req, ws in
+                for try await message in ws.messages {
+                    try await ws.send(message)
+                }
+            }
+
+            try await withRunningServer(app) { port in
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/echo") { socket in
+                    try await socket.send(.text, Array("Hello, ".utf8), isFinal: false)
+                    // A control frame may arrive between the fragments of a message.
+                    try await socket.send(.ping, [1, 2, 3])
+                    try await socket.send(.continuation, Array("world!".utf8))
+                    let events = [try await socket.next(), try await socket.next()]
+                    try await socket.close()
+                    return events
+                }
+                #expect(events == [.pong([1, 2, 3]), .text("Hello, world!")])
+            }
+        }
+    }
+
+    @Test("A frame that is not masked closes the WebSocket with a protocol error")
+    func testUnmaskedFrameIsRejected() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("echo") { req, ws in
+                for try await message in ws.messages {
+                    try await ws.send(message)
+                }
+            }
+
+            try await withRunningServer(app) { port in
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/echo") { socket in
+                    try await socket.send(.text, Array("not masked".utf8), isMasked: false)
+                    return [try await socket.next(), try await socket.next()]
+                }
+                #expect(events == [.close(code: 1002), nil])
+            }
+        }
+    }
+
+    @Test("Text that is not UTF-8 closes the WebSocket with an invalid payload error")
+    func testInvalidUTF8IsRejected() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("echo") { req, ws in
+                for try await message in ws.messages {
+                    try await ws.send(message)
+                }
+            }
+
+            try await withRunningServer(app) { port in
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/echo") { socket in
+                    try await socket.send(.text, [0xC3, 0x28])
+                    return [try await socket.next(), try await socket.next()]
+                }
+                #expect(events == [.close(code: 1007), nil])
+            }
+        }
+    }
+
+    @Test("A message over the size limit closes the WebSocket with a too big error")
+    func testOversizedMessageIsRejected() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("echo", configuration: .init(maxMessageSize: 1024)) { req, ws in
+                for try await message in ws.messages {
+                    try await ws.send(message)
+                }
+            }
+
+            try await withRunningServer(app) { port in
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/echo") { socket in
+                    try await socket.send(.binary, [UInt8](repeating: 0, count: 1025))
+                    return [try await socket.next(), try await socket.next()]
+                }
+                #expect(events == [.close(code: 1009), nil])
+            }
+        }
+    }
+
+    // MARK: Handshake
+
+    @Test("The handshake response goes back through the route's middleware")
+    func testHandshakePassesThroughMiddleware() async throws {
+        struct StampingMiddleware: Middleware {
+            func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+                var response = try await next.respond(to: request)
+                response.headers[.init("X-Stamped")!] = "yes"
+                return response
+            }
+        }
+
+        try await withApp(configReader: testConfigReader) { app in
+            app.grouped(StampingMiddleware()).webSocket("stamped") { req, ws in
+                try await ws.send("hello")
+            }
+
+            try await withRunningServer(app) { port in
+                let (stamp, message) = try await TestWebSocketClient.withWebSocket(port: port, path: "/stamped") { socket in
+                    let message = try await socket.next()
+                    try await socket.close()
+                    return (socket.handshake.headers["X-Stamped"], message)
+                }
+                #expect(stamp == ["yes"])
+                #expect(message == .text("hello"))
+            }
+        }
+    }
+
+    @Test("The first subprotocol the client offers that the route speaks is agreed")
+    func testSubprotocolNegotiation() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("chat", subprotocols: ["v2", "v3"]) { req, ws in
+                try await ws.send(ws.subprotocol ?? "none")
+            }
+
+            try await withRunningServer(app) { port in
+                let (agreed, message) = try await TestWebSocketClient.withWebSocket(
+                    port: port,
+                    path: "/chat",
+                    headers: ["Sec-WebSocket-Protocol": "v1, v2, v3"]
+                ) { socket in
+                    let message = try await socket.next()
+                    try await socket.close()
+                    return (socket.handshake.headers["Sec-WebSocket-Protocol"], message)
+                }
+                #expect(agreed == ["v2"])
+                #expect(message == .text("v2"))
+            }
+        }
+    }
+
+    @Test("Explicit Close arms its timeout before the route returns", .timeLimit(.minutes(1)))
+    func explicitClose() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("close", configuration: .init(closeTimeout: .seconds(1))) { _, ws in
+                var messages = ws.messages.makeAsyncIterator()
+                guard try await messages.next() != nil else { return }
+                try await ws.close()
+                // Stay in the route until the peer disconnects or the close deadline fires.
+                while try await messages.next() != nil {}
+            }
+            try await withRunningServer(app) { port in
+                try await TestWebSocketClient.withWebSocket(port: port, path: "/close") { socket in
+                    let start = ContinuousClock.now
+                    try await socket.send(text: "start")
+                    let close = try await socket.next()
+                    try #require(close == .close(code: 1000))
+                    let end = try await socket.next()
+                    #expect(end == nil)
+                    let elapsed = start.duration(to: .now)
+                    #expect(elapsed >= .seconds(1))
+                    #expect(elapsed < .seconds(5))
+                }
+            }
+        }
+    }
+
+    @Test("The server answers Ping until the peer replies to Close", .timeLimit(.minutes(1)))
+    func pingWhileClosing() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("close", configuration: .init(closeTimeout: .seconds(10))) { _, ws in
+                try await ws.close()
+                for try await _ in ws.messages {}
+            }
+            try await withRunningServer(app) { port in
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/close") { socket in
+                    let close = try await socket.next()
+                    try await socket.send(.ping, [42])
+                    let pong = try await socket.next()
+                    try await socket.close()
+                    return [close, pong, try await socket.next()]
+                }
+                #expect(events == [.close(code: 1000), .pong([42]), nil])
+            }
+        }
+    }
+
+    @Test("A send-only route handles a Ping larger than its data limit", .timeLimit(.minutes(1)))
+    func idleControlFrame() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            let (hold, release) = AsyncStream<Void>.makeStream()
+            app.webSocket("idle", configuration: .init(maxMessageSize: 1)) { _, _ in
+                for await _ in hold {}
+            }
+            try await withRunningServer(app) { port in
+                defer { release.finish() }
+                try await TestWebSocketClient.withWebSocket(port: port, path: "/idle") { socket in
+                    try await socket.send(.ping, [1, 2])
+                    let reply = try await socket.next()
+                    #expect(reply == .pong([1, 2]))
+                    try await socket.close()
+                }
+            }
+        }
+    }
+
+    @Test("A veto or invalid offer gets an HTTP refusal and EOF", .timeLimit(.minutes(1)))
+    func refuseUpgrade() async throws {
+        struct Veto: Middleware {
+            func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+                var response = try await next.respond(to: request)
+                response.status = .forbidden
+                return response
+            }
+        }
+        try await withApp(configReader: testConfigReader) { app in
+            app.grouped(Veto()).webSocket("deny") { _, _ in Issue.record("Veto ignored") }
+            app.webSocket("ws") { _, _ in Issue.record("Invalid handshake accepted") }
+            try await withRunningServer(app) { port in
+                let offer = Self.rawHandshake(path: "/ws")
+                let key = "dGhlIHNhbXBsZSBub25jZQ=="
+                for (request, status) in [
+                    (Self.rawHandshake(path: "/deny"), "403"),
+                    (offer.replacingOccurrences(of: key, with: "abc"), "426"),
+                    (offer.replacingOccurrences(of: "HTTP/1.1", with: "HTTP/1.0"), "426"),
+                    (offer.replacingOccurrences(of: key, with: "\(key)\r\nSec-WebSocket-Key: \(key)"), "426"),
+                    (offer.replacingOccurrences(of: key, with: "\(key)\r\nSec-WebSocket-Protocol: a, a"), "426"),
+                    (offer.replacingOccurrences(of: key, with: "\(key)\r\nSec-WebSocket-Protocol: bad name"), "426"),
+                ] {
+                    try await RawTestConnection.withConnection(port: port) { connection in
+                        try await connection.send(request)
+                        let result = String(decoding: try await connection.readToEnd(), as: UTF8.self).lowercased()
+                        #expect(result.hasPrefix("http/1.1 \(status)") || result.hasPrefix("http/1.0 \(status)"))
+                        #expect(result.contains("connection: close"))
+                        #expect(!result.contains("sec-websocket-accept:"))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test("Protocol-owned fields are rebuilt from the validated offer", .timeLimit(.minutes(1)))
+    func middlewareFields() async throws {
+        struct Rewrite: Middleware {
+            func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+                var response = try await next.respond(to: request)
+                response.headers[.secWebSocketAccept] = "wrong"
+                response.headers[.secWebSocketProtocol] = "unoffered"
+                response.headers[.secWebSocketExtensions] = "unsupported"
+                response.headers[.init("X-Stamped")!] = "yes"
+                return response
+            }
+        }
+        try await withApp(configReader: testConfigReader) { app in
+            app.grouped(Rewrite()).webSocket("ws") { _, ws in
+                for try await _ in ws.messages {}
+            }
+            try await withRunningServer(app) { port in
+                try await RawTestConnection.withConnection(port: port) { connection in
+                    try await connection.send(Self.rawHandshake(path: "/ws"))
+                    let result = String(decoding: try await connection.read(through: [13, 10, 13, 10]), as: UTF8.self)
+                    #expect(result.contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="))
+                    #expect(result.lowercased().contains("x-stamped: yes"))
+                    #expect(!result.contains("unoffered"))
+                    #expect(!result.contains("unsupported"))
+                    try await connection.send(Self.maskedClose)
+                    _ = try await connection.readToEnd()
+                }
+            }
+        }
+    }
+
+    @Test("A coalesced first frame survives decoder removal once", .timeLimit(.minutes(1)))
+    func coalescedBytes() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("ws") { _, ws in
+                for try await message in ws.messages { try await ws.send(message) }
+            }
+            try await withRunningServer(app) { port in
+                try await RawTestConnection.withConnection(port: port) { connection in
+                    // A synthetic transport test. A conforming WebSocket client waits for the 101.
+                    let early: [UInt8] = [0x81, 0x81, 0, 0, 0, 0, 0x41]
+                    try await connection.send(Array(Self.rawHandshake(path: "/ws").utf8) + early)
+                    _ = try await connection.read(through: [13, 10, 13, 10])
+                    try await connection.send([0x81, 0x81, 0, 0, 0, 0, 0x42])
+                    let bytes = try await connection.read(count: 6)
+                    #expect(bytes == [0x81, 1, 0x41, 0x81, 1, 0x42])
+                    try await connection.send(Self.maskedClose)
+                    let reply = try await connection.readToEnd()
+                    #expect(reply == [0x88, 2, 3, 232])
+                }
+            }
+        }
+    }
+
+    @Test("An idle consumer has bounded buffering", .timeLimit(.minutes(1)))
+    func stalledReader() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            let (hold, release) = AsyncStream<Void>.makeStream()
+            app.webSocket("idle") { _, _ in
+                for await _ in hold {}
+            }
+            try await withRunningServer(app) { port in
+                defer { release.finish() }
+                try await TestWebSocketClient.withWebSocket(port: port, path: "/idle") { socket in
+                    for _ in 0..<9 { try await socket.send(text: "A") }
+                    let close = try await socket.next()
+                    #expect(close == .close(code: 1008))
+                }
+            }
+        }
+    }
+
+    @Test("A second iterator and invalid local close frames are refused", .timeLimit(.minutes(1)))
+    func localValidation() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("verify") { _, ws in
+                var first = ws.messages.makeAsyncIterator()
+                var second = ws.messages.makeAsyncIterator()
+                do {
+                    _ = try await second.next()
+                    Issue.record("Accepted a second iterator")
+                } catch {}
+                for code: WebSocket.CloseCode in [1005, 1006, 1010] {
+                    do {
+                        try await ws.close(code: code)
+                        Issue.record("Accepted an invalid server close code")
+                    } catch {}
+                }
+                do {
+                    try await ws.close(reason: String(repeating: "x", count: 124))
+                    Issue.record("Accepted an oversized Close reason")
+                } catch {}
+                if let message = try await first.next() { try await ws.send(message) }
+            }
+            try await withRunningServer(app) { port in
+                try await TestWebSocketClient.withWebSocket(port: port, path: "/verify") { socket in
+                    try await socket.send(text: "verified")
+                    let message = try await socket.next()
+                    #expect(message == .text("verified"))
+                    try await socket.close()
+                }
+            }
+        }
+    }
+
+    /// A handshake written out by hand. The key is the sample from RFC 6455, so the accept key is known.
+    private static func rawHandshake(path: String) -> String {
+        "GET \(path) HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            + "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    }
+
+    /// A Close frame with code 1000, masked with an all-zero key.
+    private static let maskedClose: [UInt8] = [0x88, 0x82, 0, 0, 0, 0, 0x03, 0xE8]
+
+    @Test("A connection that has already served a request can still be upgraded", .timeLimit(.minutes(1)))
+    func testUpgradeAfterAnEarlierRequestOnTheConnection() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.get("hello") { _ in "world" }
+            app.webSocket("once") { req, ws in
+                try await ws.send("after")
+            }
+
+            try await withRunningServer(app) { port in
+                try await RawTestConnection.withConnection(port: port) { connection in
+                    try await connection.send("GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                    let first = String(decoding: try await connection.read(through: Array("world".utf8)), as: UTF8.self)
+                    #expect(first.hasPrefix("HTTP/1.1 200 OK"))
+
+                    // Some browsers reuse a connection they have already made requests on.
+                    try await connection.send(Self.rawHandshake(path: "/once"))
+                    let handshake = String(
+                        decoding: try await connection.read(through: [13, 10, 13, 10]), as: UTF8.self)
+                    #expect(handshake.hasPrefix("HTTP/1.1 101 Switching Protocols"))
+                    #expect(handshake.contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="))
+
+                    // A text frame, then the Close frame the server sends when the route returns.
+                    let frames = try await connection.read(count: 2 + 5 + 4)
+                    #expect(frames == [0x81, 0x05] + Array("after".utf8) + [0x88, 0x02, 0x03, 0xE8])
+
+                    try await connection.send(Self.maskedClose)
+                    #expect(try await connection.readToEnd().isEmpty)
+                }
+            }
+        }
+    }
+
+    @Test("A WebSocket opens, and closes cleanly, over TLS", .timeLimit(.minutes(1)))
+    func testWebSocketOverTLS() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            let credentials = try TestCredentials.localhost()
+            app.serverConfiguration.tlsConfiguration = .inMemory(
+                certificateChain: [credentials.certificate],
+                privateKey: credentials.privateKey
+            )
+            app.webSocket("once") { req, ws in
+                try await ws.send("secure")
+            }
+
+            try await withRunningServer(app) { port in
+                try await RawTestConnection.withConnection(port: port, trusting: credentials.nioCertificate) { connection in
+                    try await connection.send(Self.rawHandshake(path: "/once"))
+                    let handshake = String(
+                        decoding: try await connection.read(through: [13, 10, 13, 10]), as: UTF8.self)
+                    #expect(handshake.hasPrefix("HTTP/1.1 101 Switching Protocols"))
+
+                    let frames = try await connection.read(count: 2 + 6 + 4)
+                    #expect(frames == [0x81, 0x06] + Array("secure".utf8) + [0x88, 0x02, 0x03, 0xE8])
+
+                    try await connection.send(Self.maskedClose)
+                    #expect(try await connection.readToEnd().isEmpty)
+                }
+            }
+        }
+    }
+
+    @Test("A request that is not a handshake is told to upgrade")
+    func testPlainRequestIsToldToUpgrade() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("echo") { req, ws in
+                for try await message in ws.messages {
+                    try await ws.send(message)
+                }
+            }
+
+            try await app.testing(.running) { client in
+                let response = try await client.get("echo")
+                #expect(response.status == .upgradeRequired)
+                #expect(response.headers[.upgrade] == "websocket")
+            }
+        }
+    }
+
+    // MARK: Lifetime
+
+    @Test("An open WebSocket does not stop the server from stopping", .timeLimit(.minutes(1)))
+    func testServerStopsWithAnOpenWebSocket() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("idle") { req, ws in
+                try await ws.send("ready")
+                for try await _ in ws.messages {}
+            }
+
+            // The client is still connected, and has said nothing, when the server is asked to stop.
+            let connected = Checkpoint()
+            let stopped = Checkpoint()
+            let (ports, portContinuation) = AsyncStream.makeStream(of: Int.self)
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    try await withRunningServer(app) { port in
+                        portContinuation.yield(port)
+                        await connected.wait()
+                    }
+                    stopped.reach()
+                }
+                group.addTask {
+                    guard let port = await ports.first(where: { _ in true }) else { return }
+                    try await TestWebSocketClient.withWebSocket(port: port, path: "/idle") { socket in
+                        let greeting = try await socket.next()
+                        #expect(greeting == .text("ready"))
+                        connected.reach()
+                        // The client holds its end open until the server has stopped without it.
+                        await stopped.wait()
+                    }
+                }
+                try await group.waitForAll()
+            }
+        }
+    }
+
+    @Test("A graceful shutdown tells an open WebSocket the server is going away", .timeLimit(.minutes(1)))
+    func testGracefulShutdownClosesAnOpenWebSocket() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.serverConfiguration.address = .hostname("127.0.0.1", port: 0)
+            app.webSocket("idle") { req, ws in
+                try await ws.send("ready")
+                for try await _ in ws.messages {}
+            }
+
+            try await app.boot()
+            let serviceGroup = ServiceGroup(
+                configuration: .init(
+                    services: [.init(service: app.server, successTerminationBehavior: .gracefullyShutdownGroup)],
+                    logger: Logger.current))
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { try await serviceGroup.run() }
+                let port = try #require(await app.server.listeningAddress.port)
+
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/idle") { socket in
+                    let greeting = try await socket.next()
+                    await serviceGroup.triggerGracefulShutdown()
+                    let close = try await socket.next()
+                    // Answering is what lets the server finish with the connection, and so finish shutting down.
+                    try await socket.close(code: 1001)
+                    return [greeting, close, try await socket.next()]
+                }
+                #expect(events == [.text("ready"), .close(code: 1001), nil])
+
+                try await group.waitForAll()
+            }
+        }
+    }
 }
 #endif

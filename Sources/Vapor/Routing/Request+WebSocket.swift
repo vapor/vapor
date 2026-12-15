@@ -1,25 +1,72 @@
 #if WebSockets
-import NIOCore
-// Disable until we need it
-//import WebSocketKit
 import HTTPTypes
-import NIOPosix
+import NIOHTTPServer
+import HTTPServerWebSockets
 
 extension Request {
-    //      public func webSocket(
-    //         maxFrameSize: WebSocketMaxFrameSize = .`default`,
-    //         shouldUpgrade: @escaping (@Sendable (Request) -> EventLoopFuture<HTTPFields?>) = { _ in
-    //             MultiThreadedEventLoopGroup.singleton.any().makeSucceededFuture([:])
-    //         },
-    //         onUpgrade: @Sendable @escaping (Request, WebSocket) -> ()
-    //     ) -> Response {
-    //         let res = Response(status: .switchingProtocols)
-    //         res.upgrader = WebSocketUpgrader(maxFrameSize: maxFrameSize, shouldUpgrade: {
-    //             shouldUpgrade(self)
-    //         }, onUpgrade: { ws in
-    //             onUpgrade(self, ws)
-    //         })
-    //         return res
-    //     }
+    /// Upgrades this request to a WebSocket.
+    ///
+    /// Return the response from a route, and `onUpgrade` runs with the open WebSocket once the handshake has been
+    /// sent:
+    ///
+    /// ```swift
+    /// app.get("chat") { req in
+    ///     _ = try req.auth.require(User.self)
+    ///     return try req.webSocket { req, ws in
+    ///         for try await message in ws.messages {
+    ///             try await ws.send(message)
+    ///         }
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// The response is the handshake itself, so it goes back through the route's middleware like any other response:
+    /// anything that has to happen before the upgrade, such as authenticating or setting a cookie, is ordinary route
+    /// and middleware code. To refuse the upgrade, throw or return a different response instead of calling this.
+    ///
+    /// The WebSocket closes when `onUpgrade` returns. If it throws, the client is told the server failed.
+    ///
+    /// - Parameters:
+    ///   - subprotocols: The subprotocols this route speaks. The first one the client offered that is in this list
+    ///     is agreed, and reported as ``WebSocket/subprotocol``.
+    ///   - configuration: Limits and timings for the WebSocket.
+    ///   - onUpgrade: The closure that uses the WebSocket.
+    /// - Throws: An invalid handshake produces 426 on HTTP/1 or 400 on HTTP/2 and HTTP/3.
+    public func webSocket(
+        subprotocols: [String] = [],
+        configuration: WebSocket.Configuration = .init(),
+        onUpgrade: @Sendable @escaping (Request, WebSocket) async throws -> Void
+    ) throws -> Response {
+        guard let identity = self.webSocketHandshake else {
+            if self.version.major >= 2 {
+                throw Abort(.badRequest, reason: "This endpoint requires a WebSocket Extended CONNECT")
+            }
+            throw Abort(
+                .upgradeRequired,
+                headers: [.upgrade: "websocket", .connection: "Upgrade", .secWebSocketVersion: "13"],
+                reason: "This endpoint only accepts WebSocket connections"
+            )
+        }
+
+        let handshake = identity.request
+        let subprotocol = handshake.subprotocols.first { subprotocols.contains($0) }
+        let head = handshake.response(subprotocol: subprotocol)
+
+        // Built without touching the content headers: a handshake response has no body to describe.
+        var response = Response(status: head.status, headersNoUpdate: head.headerFields, body: .empty)
+        let request = self
+        response.webSocketUpgrade = WebSocketUpgrade(
+            handshake: identity,
+            subprotocol: subprotocol,
+            configuration: .init(
+                maxMessageSize: configuration.maxMessageSize,
+                closeTimeout: configuration.closeTimeout
+            ),
+            onUpgrade: { inbound, outbound in
+                try await onUpgrade(request, WebSocket(inbound: inbound, outbound: outbound, subprotocol: subprotocol))
+            }
+        )
+        return response
+    }
 }
 #endif

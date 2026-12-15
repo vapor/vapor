@@ -5,6 +5,10 @@ import Logging
 import NIOHTTPServer
 import Synchronization
 
+#if WebSockets
+import HTTPServerWebSockets
+#endif
+
 #if canImport(FoundationEssentials)
 import FoundationEssentials
 #else
@@ -36,7 +40,14 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
             ? 0
             : context.configuration.value.maxDrainBytes
 
-        defer { try? await bodyStream.drain(max: drainLimit) }
+        #if WebSockets
+        // Extended CONNECT has no HTTP body. Keep the tunnel reader out of body collection and draining.
+        let isExtendedConnect = request.method == .connect && request.extendedConnectProtocol != nil
+        let requestBody = isExtendedConnect ? RequestBodyStream(collected: nil) : bodyStream
+        #else
+        let requestBody = bodyStream
+        #endif
+        defer { try? await requestBody.drain(max: drainLimit) }
 
         // 2. Build Vapor request
         let peerCerts = requestContext.validatedPeerCertificateChain
@@ -50,15 +61,24 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
         // branch, which preserves percent encoding rather than double-encoding.
         let rawPath = request.path ?? "/"
 
+        #if WebSockets
+        // Keep CONNECT visible to routing and middleware. Tunnel bytes are never a request body.
+        let acceptsOffer = !isExtendedConnect || self.context.configuration.value.enableWebSocketConnect
+        let webSocketHandshake =
+            acceptsOffer
+            ? NIOHTTPServer.WebSocketUpgradeRequest(request, httpVersion: requestContext.httpVersion)
+                .map { WebSocketHandshake(request: $0) }
+            : nil
+        #endif
         let requestID = request.headerFields[.xRequestId] ?? UUID().uuidString
         var responseSender = Optional(consume responseSender)
         try await withLogger(mergingMetadata: ["request-id": "\(requestID)"]) { _ in
-            let vaporRequest = Request(
+            var vaporRequest = Request(
                 method: request.method,
                 url: URI(path: rawPath),
                 version: httpVersion,
                 headersNoUpdate: request.headerFields,
-                bodyStream: bodyStream,
+                bodyStream: requestBody,
                 remoteAddress: remoteAddress,
                 localAddress: localAddress,
                 peerCertificateChain: peerCerts,
@@ -66,6 +86,9 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
                 contentConfiguration: context.contentConfiguration,
                 defaultMaxBodySize: context.defaultMaxBodySize
             )
+            #if WebSockets
+            vaporRequest.webSocketHandshake = webSocketHandshake
+            #endif
 
             // 3. Run responder chain
             let vaporResponse = try await responder.respond(to: vaporRequest)
@@ -81,8 +104,57 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
                 Logger.current.critical("Invalid server state - no response sender")
                 throw Abort(.internalServerError)
             }
-            // Vapor currently doesn't have an API for informational responses, trying to return one would
-            // result in a crash, so bypass that here
+            #if WebSockets
+            // Only the original request can commit its handshake after middleware has returned.
+            if let upgrade = vaporResponse.webSocketUpgrade,
+                upgrade.handshake === webSocketHandshake,
+                let offer = webSocketHandshake?.request,
+                httpResponse.status == offer.response().status,
+                upgrade.subprotocol.map({ offer.subprotocols.contains($0) }) ?? true
+            {
+                guard let reader = bodyStream.takeReader() else {
+                    Logger.current.error("Cannot upgrade to a WebSocket while the request body is being read")
+                    var empty = UniqueArray<UInt8>()
+                    try await sender.sendAndFinish(HTTPResponse(status: .internalServerError), buffer: &empty)
+                    return
+                }
+                // Preserve middleware additions, but regenerate fields owned by the protocol
+                // from the actual request and the selected subprotocol.
+                var extra = httpResponse.headerFields
+                for name: HTTPField.Name in [
+                    .contentLength, .transferEncoding, .upgrade, .connection, .secWebSocketAccept,
+                    .secWebSocketProtocol, .secWebSocketExtensions,
+                ] {
+                    extra[name] = nil
+                }
+                let handshakeResponse = offer.response(subprotocol: upgrade.subprotocol, additionalFields: extra)
+                try await sender.acceptWebSocketUpgrade(
+                    response: handshakeResponse,
+                    reader: reader,
+                    configuration: upgrade.configuration
+                ) { inbound, outbound in
+                    try await upgrade.onUpgrade(inbound, outbound)
+                }
+                return
+            }
+
+            if isExtendedConnect && httpResponse.status.kind == .successful {
+                // A 2xx would accept an unframed tunnel even for an ordinary middleware response.
+                var empty = UniqueArray<UInt8>()
+                try await sender.sendAndFinish(HTTPResponse(status: .notFound), buffer: &empty)
+                return
+            }
+            if vaporResponse.webSocketUpgrade != nil {
+                // Middleware vetoed a provisional handshake. Preserve its status and ordinary fields.
+                for name: HTTPField.Name in [
+                    .upgrade, .connection, .secWebSocketAccept, .secWebSocketProtocol, .secWebSocketExtensions,
+                ] {
+                    httpResponse.headerFields[name] = nil
+                }
+            }
+            #endif
+
+            // A final response cannot be an interim status.
             guard vaporResponse.status.kind != .informational else {
                 Logger.current.error(
                     "Handler returned an informational status, which cannot be sent as a final response",

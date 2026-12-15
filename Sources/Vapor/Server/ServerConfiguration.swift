@@ -18,6 +18,11 @@ public struct ServerConfiguration: Sendable {
     public var responseCompression: ResponseCompressionConfiguration = .init()
     #endif
 
+    #if WebSockets
+    /// Advertise Extended CONNECT on configured HTTP/2 and HTTP/3 listeners for WebSocket routes.
+    public var enableWebSocketConnect = false
+    #endif
+
     /// How many file content hashes to keep for ``Application/fileio`` and middleware created by `app.makeFileMiddleware()`.
     ///
     /// Only files served with `advancedETagComparison` enabled are hashed, and each entry is just a

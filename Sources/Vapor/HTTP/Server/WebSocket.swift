@@ -1,0 +1,145 @@
+#if WebSockets
+import NIOHTTPServer
+import HTTPServerWebSockets
+
+/// An open WebSocket.
+///
+/// A route receives one once the handshake is done. Read what the client sends by iterating ``messages``, and answer
+/// with ``send(_:)-(String)``:
+///
+/// ```swift
+/// app.webSocket("echo") { req, ws in
+///     for try await message in ws.messages {
+///         try await ws.send(message)
+///     }
+/// }
+/// ```
+///
+/// The WebSocket closes when the route's closure returns, so there is nothing to clean up: leaving the loop is enough.
+/// It can be handed to other tasks, and any number of them may send at once.
+public struct WebSocket: Sendable {
+    let inbound: NIOHTTPServer.WebSocketInbound
+    let outbound: NIOHTTPServer.WebSocketOutbound
+
+    /// The subprotocol agreed with the client, or `nil` if none was.
+    public let subprotocol: String?
+
+    /// The messages the client sends.
+    ///
+    /// Iteration ends when the client closes the WebSocket, and throws if it breaks the protocol or disappears
+    /// without closing. There is one iterator. A separate reader handles control frames
+    /// and queues up to eight messages before closing an overloaded connection.
+    public var messages: Messages {
+        Messages(inbound: self.inbound)
+    }
+
+    /// The code the client closed the WebSocket with, or `nil` if it has not closed it or gave no code.
+    public var closeCode: CloseCode? {
+        (self.inbound.closeFrame?.code).map { CloseCode(rawValue: $0.rawValue) }
+    }
+
+    /// Sends a text message.
+    public func send(_ text: String) async throws {
+        try await self.outbound.send(text: text)
+    }
+
+    /// Sends a binary message.
+    public func send(_ bytes: some Collection<UInt8>) async throws {
+        try await self.outbound.send(binary: bytes)
+    }
+
+    /// Sends a message.
+    public func send(_ message: Message) async throws {
+        switch message {
+        case .text(let text): try await self.outbound.send(text: text)
+        case .binary(let bytes): try await self.outbound.send(binary: bytes)
+        }
+    }
+
+    /// Sends a ping, which the client answers on its own.
+    public func ping() async throws {
+        try await self.outbound.ping()
+    }
+
+    /// Starts closing the WebSocket.
+    ///
+    /// Nothing more can be sent afterwards. A route does not have to call this: returning from its closure closes
+    /// the WebSocket normally. Call it to close with a particular code, or to close before the closure returns.
+    public func close(code: CloseCode = .normalClosure, reason: String = "") async throws {
+        try await self.outbound.close(code: .init(rawValue: code.rawValue), reason: reason)
+    }
+}
+
+extension WebSocket {
+    /// A message sent or received over a WebSocket.
+    public enum Message: Sendable, Hashable {
+        case text(String)
+        case binary([UInt8])
+    }
+
+    /// The messages a client sends over a WebSocket.
+    public struct Messages: AsyncSequence, Sendable {
+        public typealias Element = Message
+
+        let inbound: NIOHTTPServer.WebSocketInbound
+
+        public struct AsyncIterator: AsyncIteratorProtocol {
+            var base: NIOHTTPServer.WebSocketInbound.AsyncIterator
+
+            public mutating func next() async throws -> Message? {
+                switch try await self.base.next() {
+                case .text(let text): .text(text)
+                case .binary(let bytes): .binary(bytes)
+                case nil: nil
+                }
+            }
+        }
+
+        public func makeAsyncIterator() -> AsyncIterator {
+            AsyncIterator(base: self.inbound.makeAsyncIterator())
+        }
+    }
+
+    /// The status code a WebSocket is closed with.
+    public struct CloseCode: RawRepresentable, Sendable, Hashable, ExpressibleByIntegerLiteral {
+        public var rawValue: UInt16
+
+        public init(rawValue: UInt16) {
+            self.rawValue = rawValue
+        }
+
+        public init(integerLiteral value: UInt16) {
+            self.rawValue = value
+        }
+
+        /// `1000`: the WebSocket did what it was opened for.
+        public static let normalClosure: Self = 1000
+        /// `1001`: the endpoint is going away, such as a server shutting down.
+        public static let goingAway: Self = 1001
+        /// `1002`: the other side broke the protocol.
+        public static let protocolError: Self = 1002
+        /// `1003`: the endpoint was sent a kind of data it cannot accept.
+        public static let unsupportedData: Self = 1003
+        /// `1008`: a message broke the endpoint's policy.
+        public static let policyViolation: Self = 1008
+        /// `1009`: a message was too large.
+        public static let messageTooBig: Self = 1009
+        /// `1011`: the server hit a problem it could not recover from.
+        public static let internalError: Self = 1011
+    }
+
+    /// Limits and timings for a WebSocket.
+    public struct Configuration: Sendable {
+        /// The largest message accepted from the client, in bytes.
+        public var maxMessageSize: Int
+
+        /// Total budget from the first Close request through transport teardown.
+        public var closeTimeout: Duration
+
+        public init(maxMessageSize: Int = 1 << 20, closeTimeout: Duration = .seconds(5)) {
+            self.maxMessageSize = maxMessageSize
+            self.closeTimeout = closeTimeout
+        }
+    }
+}
+#endif

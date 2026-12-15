@@ -7,6 +7,7 @@ import NIOHTTP3
 import NIOHTTPTypes
 import NIOPosix
 import NIOQUIC
+import Testing
 
 /// Connect to an HTTP/3 server,
 /// run the provided closure passing to it the connection,
@@ -16,6 +17,7 @@ import NIOQUIC
 ///   - ipAddress: The IP address of the HTTP/3 server.
 ///   - port: The port of the HTTP/3 server.
 ///   - trustRootsPEMPath: Information required to verify the server identity.
+///   - requireExtendedConnect: Wait for the server to advertise Extended CONNECT before opening a request stream.
 ///   - body: The closure where HTTP/3 operations using the connection are performed.
 ///
 /// - Returns: The value returned by the `body` closure.
@@ -23,12 +25,14 @@ func withTestHTTP3Client<Value>(
     ipAddress: String,
     port: Int,
     trustRootsPEMPath: String,
+    requireExtendedConnect: Bool = false,
     body:
         sending (
             NIOAsyncChannelInboundStream<HTTPResponsePart>,
             NIOAsyncChannelOutboundWriter<HTTPRequestPart>
         ) async throws -> Value
 ) async throws -> Value {
+    let (settings, result) = AsyncStream.makeStream(of: Bool.self, bufferingPolicy: .bufferingOldest(1))
     let client = try await DatagramBootstrap(group: .singletonMultiThreadedEventLoopGroup).makeTestHTTP3Client(
         logger: .current,
         trustRootsPath: trustRootsPEMPath,
@@ -37,7 +41,11 @@ func withTestHTTP3Client<Value>(
             applicationProtocols: ["h3"]
         ),
         http3ConnectionSettings: HTTP3Settings(),
-        additionalConnectionChannelInitializer: nil
+        additionalConnectionChannelInitializer: { channel in
+            if requireExtendedConnect {
+                try channel.pipeline.syncOperations.addHandler(ExtendedConnectObserver(result: result))
+            }
+        }
     )
 
     let (connectionChannel, h3Connection): (any Channel, TestHTTP3ClientConnection)
@@ -52,6 +60,10 @@ func withTestHTTP3Client<Value>(
     }
 
     do {
+        if requireExtendedConnect {
+            let enabled = await settings.first(where: { _ in true })
+            try #require(enabled == true, "Server did not advertise HTTP/3 Extended CONNECT")
+        }
         let value = try await h3Connection.makeRequestStream().executeThenClose(body)
 
         do {
@@ -66,6 +78,28 @@ func withTestHTTP3Client<Value>(
             try await connectionChannel.close()
         } catch ChannelError.alreadyClosed {}
         throw error
+    }
+}
+
+private final class ExtendedConnectObserver: ChannelInboundHandler {
+    typealias InboundIn = NIOAny
+    let result: AsyncStream<Bool>.Continuation
+
+    init(result: AsyncStream<Bool>.Continuation) {
+        self.result = result
+    }
+
+    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        if let settings = event as? ReceivedSettings {
+            self.result.yield(settings.extendedConnectSupported)
+            self.result.finish()
+        }
+        context.fireUserInboundEventTriggered(event)
+    }
+
+    func channelInactive(context: ChannelHandlerContext) {
+        self.result.finish()
+        context.fireChannelInactive()
     }
 }
 

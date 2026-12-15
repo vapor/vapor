@@ -627,6 +627,66 @@ struct ServerTLSTests {
     }
 
     #if UnstableHTTP3
+    #if WebSockets
+    @Test("WebSocket CONNECT uses its own route over HTTP/3", .timeLimit(.minutes(1)))
+    func webSocketHTTP3() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            let credentials = try TestCredentials.http3()
+            app.serverConfiguration.tlsConfiguration = .pemFile(
+                certificateChainPath: credentials.certificatePath,
+                privateKeyPath: credentials.privateKeyPath
+            )
+            app.serverConfiguration.httpVersions = [.http3]
+            app.serverConfiguration.enableWebSocketConnect = true
+            app.get("hello") { _ in
+                Issue.record("CONNECT reached the ordinary GET route")
+                return "world"
+            }
+            app.on(.connect, "ordinary") { _ in "plain success" }
+            app.on(.connect, "deny") { _ in Response(status: .forbidden) }
+            app.webSocket("ws") { request, ws in
+                #expect(request.method == .connect)
+                for try await message in ws.messages { try await ws.send(message) }
+            }
+            try await withRunningServer(app) { port in
+                let ca = try #require(Bundle.module.url(forResource: "http3-cacert", withExtension: "pem")).path()
+                for (path, status) in [("/hello", 404), ("/ordinary", 404), ("/deny", 403), ("/ws", 200)] {
+                    try await withTestHTTP3Client(
+                        ipAddress: "127.0.0.1", port: port, trustRootsPEMPath: ca, requireExtendedConnect: true
+                    ) { inbound, outbound in
+                        var request = HTTPTypes.HTTPRequest(method: .connect, scheme: "https", authority: "localhost", path: path)
+                        request.extendedConnectProtocol = "websocket"
+                        request.headerFields[.secWebSocketVersion] = "13"
+                        try await outbound.write(.head(request))
+                        var response = inbound.makeAsyncIterator()
+                        guard case .head(let head) = try await response.next() else {
+                            Issue.record("Missing HTTP/3 response for \(path)")
+                            return
+                        }
+                        try #require(head.status.code == status)
+                        #expect(head.headerFields[.connection] == nil)
+                        #expect(head.headerFields[.upgrade] == nil)
+                        guard status == 200 else { return }
+                        try await outbound.write(.body(ByteBuffer(bytes: [0x81, 0x81, 0, 0, 0, 0, 65])))
+                        var echo: [UInt8] = []
+                        while echo.count < 3, case .body(let bytes) = try await response.next() {
+                            echo.append(contentsOf: bytes.readableBytesView)
+                        }
+                        try #require(echo == [0x81, 1, 65])
+                        try await outbound.write(.body(ByteBuffer(bytes: [0x88, 0x82, 0, 0, 0, 0, 3, 232])))
+                        var close: [UInt8] = []
+                        while case .body(let bytes) = try await response.next() {
+                            close.append(contentsOf: bytes.readableBytesView)
+                        }
+                        #expect(close == [0x88, 2, 3, 232])
+                        try await outbound.write(.end(nil))
+                    }
+                }
+            }
+        }
+    }
+    #endif
+
     @Test("Server serves over HTTP/3", .timeLimit(.minutes(1)))
     func servesOverHTTP3() async throws {
         var logger = Logger(label: "http3-test")
