@@ -121,11 +121,15 @@ public struct FileIO: Sendable {
 
         headers[.eTag] = eTag
 
-        // Check if file has been cached already and return NotModified response if the etags match
-        if eTag == request.headers[.ifNoneMatch] {
-            // Per RFC 9110 here: https://www.rfc-editor.org/rfc/rfc9110.html#status.304
-            // and here: https://www.rfc-editor.org/rfc/rfc9110.html#name-content-encoding
-            // A 304 response MUST include the ETag header and a Content-Length header matching what the original resource's content length would have been were this a 200 response.
+        // Compression middleware needs the media type to select the same variant on a 304.
+        if let fileExtension = path.components(separatedBy: ".").last,
+            let type = mediaType ?? HTTPMediaType.fileExtension(fileExtension)
+        {
+            headers.contentType = type
+        }
+
+        // If-None-Match uses weak comparison, including for a previously compressed file.
+        if let validator = request.headers[.ifNoneMatch], validator == eTag || validator == HTTPFields.weakETag(eTag) {
             headers[.contentLength] = fileInfo.size.description
             return Response(status: .notModified, headersNoUpdate: headers, body: .empty)
         }
@@ -158,13 +162,6 @@ public struct FileIO: Sendable {
             responseStatus = .ok
             offset = 0
             byteCount = Int(fileInfo.size)
-        }
-        // Set Content-Type header based on the media type
-        // Only set Content-Type if file not modified and returned above.
-        if let fileExtension = path.components(separatedBy: ".").last,
-            let type = mediaType ?? HTTPMediaType.fileExtension(fileExtension)
-        {
-            headers.contentType = type
         }
 
         let fileSystem = self.fileSystem

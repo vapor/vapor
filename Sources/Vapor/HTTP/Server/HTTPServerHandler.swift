@@ -70,10 +70,11 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
             // 3. Run responder chain
             let vaporResponse = try await responder.respond(to: vaporRequest)
 
-            let httpResponse = HTTPResponse(
+            var httpResponse = HTTPResponse(
                 status: vaporResponse.status,
                 headerFields: vaporResponse.headers
             )
+            httpResponse.headerFields.prepareForTransport(httpVersion)
 
             // 4. Send the response head and body
             guard let sender = responseSender.take() else {
@@ -171,6 +172,19 @@ struct ResponseBodyLengthMismatch: Error, CustomStringConvertible {
 }
 
 extension HTTPFields {
+    private static let proxyConnection = HTTPField.Name("Proxy-Connection")!
+
+    /// NIO handles framing, including chunked transfer for HTTP/1.1 streams. Multiplexed
+    /// protocols also forbid connection-specific response fields (RFC 9113 §8.2.2).
+    fileprivate mutating func prepareForTransport(_ version: HTTPVersion) {
+        self[.transferEncoding] = nil
+        guard version.major >= 2 else { return }
+        self[.connection] = nil
+        self[.keepAlive] = nil
+        self[Self.proxyConnection] = nil
+        self[.upgrade] = nil
+    }
+
     /// `Connection: close`, for the response to a request whose body we have decided not to finish
     /// reading — a 413, in practice.
     ///
