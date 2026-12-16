@@ -11,15 +11,19 @@ import Foundation
 /// Input and output pointers are borrowed only for a synchronous call and cleared before returning.
 @safe final class HTTPBodyCodec {
     enum Coding: String, Sendable { case gzip, deflate }
+    enum Flush { case none, sync, finish }
+
     private let stream: UnsafeMutablePointer<z_stream>
     private let compressing: Bool
     private var initialized = false
     private(set) var complete = false
-    let capacity: Int
+    private(set) var totalInput = 0
+    private var buffer: Data
+    var capacity: Int { self.buffer.count }
 
     init(coding: Coding, compressing: Bool, capacity: Int = 16_384) throws {
         self.compressing = compressing
-        self.capacity = max(64, min(capacity, 65_536))
+        self.buffer = Data(count: max(64, min(capacity, 65_536)))
         unsafe self.stream = .allocate(capacity: 1)
         unsafe self.stream.initialize(to: z_stream())
         let windowBits: Int32 = coding == .gzip ? 31 : 15
@@ -46,25 +50,31 @@ import Foundation
     }
 
     /// Performs bounded work, producing at most `capacity` bytes. The caller drives backpressure.
-    func process(_ input: Span<UInt8>, finish: Bool = false) throws -> (consumed: Int, output: Data) {
+    func process(_ input: Span<UInt8>, flush: Flush = .none) throws -> (consumed: Int, output: Data) {
         guard !self.complete else {
             if !input.isEmpty { throw Abort(.badRequest, reason: "Trailing data in compressed request body") }
             return (0, Data())
         }
-        var output = Data(count: self.capacity)
         let offered = min(input.count, Int(UInt32.max))
+        // A single span can exceed zlib's input counter. Only flush or end on its final slice.
+        let mode: Int32 =
+            switch offered < input.count ? .none : flush {
+            case .none: Z_NO_FLUSH
+            case .sync: Z_SYNC_FLUSH
+            case .finish: Z_FINISH
+            }
         let result = input.withUnsafeBufferPointer { source in
-            unsafe output.withUnsafeMutableBytes { destination in
+            unsafe self.buffer.withUnsafeMutableBytes { destination in
                 unsafe self.stream.pointee.next_in = UnsafeMutablePointer(mutating: source.baseAddress)
                 unsafe self.stream.pointee.avail_in = UInt32(offered)
                 unsafe self.stream.pointee.next_out = destination.bindMemory(to: UInt8.self).baseAddress
-                unsafe self.stream.pointee.avail_out = UInt32(self.capacity)
+                unsafe self.stream.pointee.avail_out = UInt32(destination.count)
                 defer {
                     unsafe self.stream.pointee.next_in = nil
                     unsafe self.stream.pointee.next_out = nil
                 }
                 return self.compressing
-                    ? unsafe deflate(self.stream, finish ? Z_FINISH : Z_SYNC_FLUSH)
+                    ? unsafe deflate(self.stream, mode)
                     : unsafe inflate(self.stream, Z_NO_FLUSH)
             }
         }
@@ -75,9 +85,13 @@ import Foundation
                 self.compressing ? .internalServerError : .badRequest,
                 reason: "Invalid compressed HTTP body (\(result))")
         }
+        self.totalInput += consumed
         self.complete = result == Z_STREAM_END
-        output.count = produced
-        return (consumed, output)
+        if !self.compressing && self.complete && consumed < input.count {
+            throw Abort(.badRequest, reason: "Trailing data in compressed request body")
+        }
+        // The next call reuses the storage once the caller has handed off this slice.
+        return (consumed, self.buffer.prefix(produced))
     }
 }
 
@@ -87,8 +101,7 @@ final class HTTPBodyDecompressor {
     private let source: RequestBodyStream
     private let codec: HTTPBodyCodec
     private let limit: ServerConfiguration.RequestDecompressionConfiguration.DecompressionLimit
-    private var input = Data()
-    private var offset = 0
+    private var remainingInput = Data()
     private var received = 0
     private var produced = 0
     private var sourceEnded = false
@@ -105,32 +118,35 @@ final class HTTPBodyDecompressor {
 
     func read() async throws -> Data? {
         while true {
-            if self.offset == self.input.count && !self.pendingOutput && !self.sourceEnded {
-                try await self.source.read { bytes, ended in
-                    self.input = bytes.withUnsafeBufferPointer { unsafe Data(buffer: $0) }
-                    self.offset = 0
-                    self.received += bytes.count
+            let output: Data
+            if !self.remainingInput.isEmpty || self.pendingOutput {
+                let result = try self.codec.process(self.remainingInput.span)
+                self.remainingInput = self.remainingInput.dropFirst(result.consumed)
+                output = result.output
+            } else if self.sourceEnded {
+                guard self.codec.complete else {
+                    throw Abort(.badRequest, reason: "Truncated compressed request body")
+                }
+                return nil
+            } else {
+                // Inflate directly from the borrowed transport buffer. Only the unread suffix
+                // needs to outlive the read when the decoded output fills the buffer.
+                output = try await self.source.read { bytes, ended in
                     self.sourceEnded = ended
+                    self.received += bytes.count
+                    let result = try self.codec.process(bytes)
+                    if result.consumed < bytes.count {
+                        self.remainingInput = bytes.extracting(result.consumed...).withUnsafeBufferPointer { unsafe Data(buffer: $0) }
+                    }
+                    return result.output
                 }
             }
-            if self.codec.complete {
-                guard self.offset == self.input.count else {
-                    throw Abort(.badRequest, reason: "Trailing data in compressed request body")
-                }
-                if self.sourceEnded { return nil }
-                continue
-            }
-            let result = try self.codec.process(self.input.span.extracting(self.offset...))
-            self.offset += result.consumed
-            self.produced += result.output.count
+            self.produced += output.count
             guard !self.limit.exceeded(compressed: self.received, decompressed: self.produced) else {
                 throw Abort(.contentTooLarge, headers: .connectionClose, reason: "Request decompression limit exceeded")
             }
-            self.pendingOutput = result.output.count == self.codec.capacity && !self.codec.complete
-            if !result.output.isEmpty { return result.output }
-            if self.sourceEnded && !self.codec.complete {
-                throw Abort(.badRequest, reason: "Truncated compressed request body")
-            }
+            self.pendingOutput = output.count == self.codec.capacity && !self.codec.complete
+            if !output.isEmpty { return output }
         }
     }
 }

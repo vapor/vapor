@@ -11,16 +11,26 @@ extension ServerConfiguration {
         /// The output buffer capacity used by the compressor, bounded internally between 64 bytes and 64 KiB.
         public var initialByteBufferCapacity: Int
 
+        /// Whether to make each streamed write immediately decodable. Defaults to `true`.
+        ///
+        /// Set this to `false` for bulk transfers with many small writes. The compressor can then
+        /// combine writes into fewer blocks, but clients may have to wait for more data or the end
+        /// of the stream. Keep it enabled for interactive responses such as server-sent events.
+        public var flushOnWrite: Bool
+
         /// Configures response compression. Register ``ResponseCompressionMiddleware`` to apply it.
         /// - Parameters:
         ///   - mediaTypes: Eligible content types. Defaults to known compressible types.
         ///   - initialByteBufferCapacity: Output buffer capacity. Defaults to 1024 bytes.
+        ///   - flushOnWrite: Flush the compressor after each streamed write. Defaults to `true`.
         public init(
             mediaTypes: MediaTypePolicy = .only(.compressible),
-            initialByteBufferCapacity: Int = defaultInitialByteBufferCapacity
+            initialByteBufferCapacity: Int = defaultInitialByteBufferCapacity,
+            flushOnWrite: Bool = true
         ) {
             self.mediaTypes = mediaTypes
             self.initialByteBufferCapacity = initialByteBufferCapacity
+            self.flushOnWrite = flushOnWrite
         }
 
         /// Selects response content types to compress, subject to client support and HTTP semantics.

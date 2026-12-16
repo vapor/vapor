@@ -34,15 +34,15 @@ public struct RequestDecompressionMiddleware: Middleware {
         if let encoding = request.headers[.contentEncoding]?.trimming(while: { $0 == " " || $0 == "\t" }),
             let coding = HTTPBodyCodec.Coding(rawValue: encoding.lowercased())
         {
-            let source = request.bodyStorage.storage.withLock { storage in
-                switch storage {
-                case .stream(let stream): stream
-                case .collected(let data): RequestBodyStream(collected: data)
-                case .none: RequestBodyStream(collected: nil)
-                }
+            try request.bodyStorage.storage.withLock { storage in
+                let source =
+                    switch storage {
+                    case .stream(let stream): stream
+                    case .collected(let data): RequestBodyStream(collected: data)
+                    case .none: RequestBodyStream(collected: nil)
+                    }
+                storage = .stream(try RequestBodyStream(decompressing: source, coding: coding, limit: self.configuration.limit))
             }
-            let decoded = try RequestBodyStream(decompressing: source, coding: coding, limit: self.configuration.limit)
-            request.bodyStorage.storage.withLock { $0 = .stream(decoded) }
             // These describe the wire representation, not the body handlers now see. In particular,
             // collection must enforce route limits against decoded bytes rather than compressed length.
             request.headers[.contentEncoding] = nil

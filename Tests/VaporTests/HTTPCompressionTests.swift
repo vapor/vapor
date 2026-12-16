@@ -4,7 +4,6 @@ import RoutingKit
 import VaporTesting
 import HTTPTypes
 import AsyncHTTPClient
-import NIOHTTP1
 import NIOHTTPCompression
 import NIOSSL
 import Foundation
@@ -146,6 +145,25 @@ struct HTTPCompressionTests {
         }
     }
 
+    @Test("One compressed chunk expands across three full output buffers")
+    func multipleOutputBuffers() async throws {
+        // A single gzip member containing 16 KiB each of a, b and c.
+        let gzip = Data(
+            base64Encoded:
+                "H4sIAAAAAAAA/+3BMQEAAAwCoKxu/TsYwwdIAAAAAAAAAAAAAAAAAAAAgLUDAAAAAAAAAAAAAAAAAAAA5h4AAAAAAAAAAAAAAAAAAACYK6UZ5bAAwAAA")!
+        let expected = Data(["a", "b", "c"].map { String(repeating: $0, count: 16_384) }.joined().utf8)
+        let stream = try RequestBodyStream(decompressing: .init(collected: gzip), coding: .gzip, limit: .size(expected.count))
+        try #expect(await stream.collect(max: expected.count) == expected)
+
+        let limited = try RequestBodyStream(decompressing: .init(collected: gzip), coding: .gzip, limit: .size(expected.count - 1))
+        await #expect {
+            try await limited.collect(max: expected.count)
+        } throws: { error in
+            (error as? Abort)?.status == .contentTooLarge
+        }
+        #expect(limited.bytesConsumed == 2 * 16_384)
+    }
+
     @Test("Chunked compressed input and streamed compressed output", arguments: [false, true])
     func streaming(http2: Bool) async throws {
         try await self.withServer(http2: http2) { app in
@@ -179,6 +197,41 @@ struct HTTPCompressionTests {
         }
     }
 
+    @Test("Buffering streamed writes compresses small chunks together", arguments: ["gzip", "deflate"])
+    func bufferedWrites(encoding: String) async throws {
+        try await self.withServer(compressResponses: false) { app in
+            for flush in [true, false] {
+                let middleware = ResponseCompressionMiddleware(
+                    configuration: .init(initialByteBufferCapacity: 64, flushOnWrite: flush))
+                app.grouped(middleware).get(flush ? "flushed" : "buffered") { _ in
+                    Response(
+                        headers: [.contentType: "text/plain"],
+                        body: try .init(
+                            stream: { writer in
+                                for _ in 0..<128 {
+                                    try await writer.write("Hello, compressed world! ")
+                                }
+                            }, count: Self.payload.utf8.count))
+                }
+            }
+        } test: { client in
+            let response = try await client.get("/buffered") { $0.headers[.acceptEncoding] = encoding }
+            try #expect(await response.body.requireString() == Self.payload)
+
+            var raw = HTTPClient.Configuration()
+            raw.decompression = .disabled
+            try await client.withOptions(.init(configuration: raw)) { client in
+                let flushed = try await client.get("/flushed") { $0.headers[.acceptEncoding] = encoding }
+                let buffered = try await client.get("/buffered") { $0.headers[.acceptEncoding] = encoding }
+                #expect(flushed.headers[.contentEncoding] == encoding)
+                #expect(buffered.headers[.contentEncoding] == encoding)
+                let flushedSize = try #require(try await flushed.body.data()).count
+                let bufferedSize = try #require(try await buffered.body.data()).count
+                #expect(bufferedSize < flushedSize)
+            }
+        }
+    }
+
     @Test("Route collection limit applies to decompressed bytes")
     func routeLimit() async throws {
         try await self.withServer { app in
@@ -206,6 +259,34 @@ struct HTTPCompressionTests {
                 $0.body = .init(data: Self.gzip)
             }
             #expect(response.status == (ratio == 1 ? .contentTooLarge : .ok))
+        }
+    }
+
+    @Test("HEAD describes the negotiated GET without running the body", arguments: [false, true])
+    func headMetadata(http2: Bool) async throws {
+        try await self.withServer(http2: http2, decodeResponses: false) { app in
+            app.get("stream") { request in
+                Response(
+                    headers: [.contentType: "text/plain", .eTag: "\"original\""],
+                    body: try .init(
+                        stream: { writer in
+                            #expect(request.method == .get)
+                            try await writer.write(Self.payload)
+                        }, count: Self.payload.utf8.count))
+            }
+        } test: { client in
+            for encoding in ["gzip", "deflate", "identity"] {
+                let headers: HTTPFields = [.acceptEncoding: encoding]
+                let get = try await client.send(.init(method: .get, url: "/stream", headers: headers))
+                _ = try await get.body.data()
+                let head = try await client.send(.init(method: .head, url: "/stream", headers: headers))
+                #expect(head.status == .ok)
+                #expect(head.headers[.contentEncoding] == get.headers[.contentEncoding])
+                #expect(head.headers[.eTag] == get.headers[.eTag])
+                #expect(head.headers[.vary] == get.headers[.vary])
+                #expect(head.headers[.contentLength] == get.headers[.contentLength])
+                try #expect(await head.body.data()?.isEmpty != false)
+            }
         }
     }
 

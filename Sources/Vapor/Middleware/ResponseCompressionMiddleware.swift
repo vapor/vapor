@@ -41,11 +41,11 @@ public struct ResponseCompressionMiddleware: Middleware {
     public func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
         var response = try await next.respond(to: request)
         let policy = self.configuration
-        guard policy.mediaTypes.contains(response.headers.contentType), response.headers[.contentEncoding] == nil,
-            response.status.kind != .informational,
-            response.status != .noContent, response.status != .notModified,
+        guard response.status.kind != .informational,
+            response.status != .noContent, response.status != .resetContent, response.status != .notModified,
             response.status != .partialContent, response.headers[.contentRange] == nil,
-            response.body.count != 0
+            response.body.count != 0, response.headers[.contentEncoding] == nil,
+            policy.mediaTypes.contains(response.headers.contentType)
         else { return response }
 
         // Cache entries for both the encoded and identity variants depend on Accept-Encoding.
@@ -65,24 +65,28 @@ public struct ResponseCompressionMiddleware: Middleware {
             // Do not retain representation headers (such as ETag) from the rejected response.
             return Response(status: .notAcceptable, headers: [.vary: response.headers[.vary] ?? "Accept-Encoding"])
         }
-        // HEAD must not execute a streaming body merely to calculate compressed metadata.
-        guard request.method != .head else { return response }
-
-        let original = response.body
-        let capacity = policy.initialByteBufferCapacity
         response.headers[.contentEncoding] = coding.rawValue
         // A strong validator for the identity bytes cannot be a strong validator for encoded bytes.
         if let etag = response.headers[.eTag], !etag.hasPrefix("W/") {
             response.headers[.eTag] = "W/" + etag
         }
+        // HEAD describes the encoded GET. Omit its unknown length without running the producer.
+        if request.method == .head {
+            response.body = .empty
+            response.headers[.contentLength] = nil
+            return response
+        }
+
+        let original = response.body
+        let capacity = policy.initialByteBufferCapacity
         if case .stream(let stream) = original.storage, stream.state.collected == nil {
             response.body = .init(stream: { writer in
                 let codec = try HTTPBodyCodec(coding: coding, compressing: true, capacity: capacity)
-                let compressor = CompressingBodyWriter(codec: codec, downstream: writer)
+                let compressor = CompressingBodyWriter(codec: codec, downstream: writer, flushOnWrite: policy.flushOnWrite)
                 try stream.state.beginConsuming()
                 try await stream.callback(compressor)
-                if let count = stream.count, count != compressor.count.value {
-                    throw ResponseBodyLengthMismatch(declared: count, written: compressor.count.value)
+                if let count = stream.count, count != codec.totalInput {
+                    throw ResponseBodyLengthMismatch(declared: count, written: codec.totalInput)
                 }
                 try await compressor.finish()
             })
@@ -92,7 +96,7 @@ public struct ResponseCompressionMiddleware: Middleware {
             try await original.withStreamingBytes { bytes in
                 var offset = 0
                 repeat {
-                    let result = try codec.process(bytes.extracting(offset...), finish: true)
+                    let result = try codec.process(bytes.extracting(offset...), flush: .finish)
                     offset += result.consumed
                     compressed.append(result.output)
                 } while !codec.complete
@@ -159,23 +163,23 @@ public struct ResponseCompressionMiddleware: Middleware {
 
 /// A borrowed writer wrapping the transport writer; never captures it in an escaping closure.
 private struct CompressingBodyWriter: HTTPBodyWriter, ~Escapable {
-    final class Count { var value = 0 }
     let codec: HTTPBodyCodec
     let downstream: any HTTPBodyWriter & ~Escapable
-    let count = Count()
+    let flush: HTTPBodyCodec.Flush
 
     @_lifetime(copy downstream)
-    init(codec: HTTPBodyCodec, downstream: borrowing any HTTPBodyWriter & ~Escapable) {
+    init(codec: HTTPBodyCodec, downstream: borrowing any HTTPBodyWriter & ~Escapable, flushOnWrite: Bool) {
         self.codec = codec
         self.downstream = copy downstream
+        self.flush = flushOnWrite ? .sync : .none
     }
 
     func write(_ bytes: Span<UInt8>) async throws {
-        self.count.value += bytes.count
+        guard !bytes.isEmpty else { return }
         var offset = 0
         var full: Bool
         repeat {
-            let result = try self.codec.process(bytes.extracting(offset...))
+            let result = try self.codec.process(bytes.extracting(offset...), flush: self.flush)
             offset += result.consumed
             full = result.output.count == self.codec.capacity
             if !result.output.isEmpty { try await self.downstream.write(result.output.span) }
@@ -184,7 +188,7 @@ private struct CompressingBodyWriter: HTTPBodyWriter, ~Escapable {
 
     func finish() async throws {
         while !self.codec.complete {
-            let result = try self.codec.process(Span(), finish: true)
+            let result = try self.codec.process(Span(), flush: .finish)
             if !result.output.isEmpty { try await self.downstream.write(result.output.span) }
         }
     }
