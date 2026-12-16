@@ -61,6 +61,8 @@ func routes(_ app: Application) async throws {
     // Its largest message needs 16 MiB plus a 10-byte server frame header on the way back.
     let autobahnMessageSize = 16 << 20
     var autobahn = WebSocket.Configuration(maxMessageSize: autobahnMessageSize, maxOutboundBufferSize: autobahnMessageSize + 10)
+    // Complete each reply before processing a subsequent invalid frame or Close.
+    autobahn.readAhead = false
     #if Compression
     autobahn.perMessageDeflate = true
     #endif

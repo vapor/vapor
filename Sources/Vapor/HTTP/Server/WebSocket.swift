@@ -27,7 +27,7 @@ public struct WebSocket: Sendable {
     /// The messages the client sends.
     ///
     /// Iteration ends when the client closes the WebSocket, and throws if it breaks the protocol or disappears
-    /// without closing. There is one iterator. A separate reader handles control frames
+    /// without closing. There is one iterator. By default, a separate reader handles control frames
     /// and queues up to eight messages before closing an overloaded connection.
     public var messages: Messages {
         Messages(inbound: self.inbound)
@@ -136,6 +136,12 @@ extension WebSocket {
         /// Maximum queued outbound bytes, including frame headers. Defaults to 4 MiB.
         /// Allow at least 127 bytes for a full Pong frame. Close has its own reserved space.
         public var maxOutboundBufferSize: Int
+
+        /// Process incoming frames while the route is busy. Defaults to true.
+        /// For sequential request/reply protocols, set this to false and keep iterating
+        /// after each reply. Ping and Close will also wait until the route requests a
+        /// message or initiates its own close.
+        public var readAhead = true
 
         #if Compression
         /// Negotiate permessage-deflate with independent messages. Off by default.

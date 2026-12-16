@@ -52,11 +52,18 @@ The timings below are from an Apple Silicon Mac with Swift 6.4.4 and Docker Desk
 
 | Profile | Client runtime | Results |
 | --- | ---: | --- |
-| Core | 13.6 s | 233 OK, 11 non-strict, 3 informational, 0 failures |
-| Limits | 48.4 s | 54 OK |
+| Core | 11.6 s | 244 OK, 0 non-strict, 3 informational |
+| Limits | 38.0 s | 54 OK |
 | Compression | Several minutes | 216 OK |
 
 Only `/autobahn/echo` opts into 16 MiB incoming messages and a 16 MiB outbound buffer plus 10 bytes for the largest frame header. The incoming limit applies to both compressed and inflated data. Other routes keep the defaults of 1 MiB inbound and 4 MiB queued outbound.
+
+The echo route sets `readAhead = false` so a subsequent Close or malformed frame cannot interrupt an earlier reply. In this mode the route needs to keep reading after each reply to process control frames. Other routes retain background Ping and Close handling by default.
+
+Autobahn 25.10.1 always labels three cases informational. The Swift test `WebSocketTests.orderedEcho` checks the corresponding frame order and close codes.
+
+- **7.1.6** sends two text messages, a Close and a Ping. Vapor echoes the 256 KiB message and `Hello World!` in order, then sends Close 1000. The case's expected event list includes only `Hello World!`, so the report says the events differ. The wire log shows both echoes.
+- **7.13.1 and 7.13.2** send invalid close codes 5000 and 65535. Vapor replies with Close 1002 (protocol error) in both cases.
 
 ## CI
 

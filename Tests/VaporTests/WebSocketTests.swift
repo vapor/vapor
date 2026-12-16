@@ -102,10 +102,12 @@ struct WebSocketTests {
 
     // MARK: Closing
 
-    @Test("Returning from the route closes the WebSocket normally")
-    func testReturningClosesTheWebSocket() async throws {
+    @Test("Returning from the route closes the WebSocket normally", .timeLimit(.minutes(1)), arguments: [true, false])
+    func testReturningClosesTheWebSocket(readAhead: Bool) async throws {
         try await withApp(configReader: testConfigReader) { app in
-            app.webSocket("once") { req, ws in
+            var config = WebSocket.Configuration()
+            config.readAhead = readAhead
+            app.webSocket("once", configuration: config) { req, ws in
                 try await ws.send("only message")
             }
 
@@ -337,15 +339,65 @@ struct WebSocketTests {
 
             try await withRunningServer(app) { port in
                 let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/echo") { socket in
-                    try await socket.send(.text, Array("Hello, ".utf8), isFinal: false)
+                    // Split a four-byte scalar across three fragments.
+                    try await socket.send(.text, Array("Hello, ".utf8) + [0xf0], isFinal: false)
+                    try await socket.send(.continuation, [0x9f, 0x8c], isFinal: false)
                     // A control frame may arrive between the fragments of a message.
                     try await socket.send(.ping, [1, 2, 3])
-                    try await socket.send(.continuation, Array("world!".utf8))
+                    try await socket.send(.continuation, [0x8d, 0x21])
                     let events = [try await socket.next(), try await socket.next()]
                     try await socket.close()
                     return events
                 }
-                #expect(events == [.pong([1, 2, 3]), .text("Hello, world!")])
+                #expect(events == [.pong([1, 2, 3]), .text("Hello, 🌍!")])
+            }
+        }
+    }
+
+    @Test("An invalid UTF-8 prefix closes the connection before the rest of the frame arrives", .timeLimit(.minutes(1)))
+    func invalidTextPrefix() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("ws") { _, ws in
+                for try await _ in ws.messages { Issue.record("Invalid text was delivered") }
+            }
+            try await withRunningServer(app) { port in
+                try await RawTestConnection.withConnection(port: port) { connection in
+                    try await connection.send(Self.rawHandshake(path: "/ws"))
+                    _ = try await connection.read(through: [13, 10, 13, 10])
+                    // Declare four bytes but only send the two that rule out any valid scalar.
+                    try await connection.send([0x81, 0x84, 0, 0, 0, 0, 0xf4, 0x90])
+                    let close = try await connection.read(count: 4)
+                    #expect(close == [0x88, 2, 3, 239])  // 1007
+                }
+            }
+        }
+    }
+
+    @Test("Sequential reads preserve replies before a Close or protocol error", .timeLimit(.minutes(1)))
+    func orderedEcho() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            var config = WebSocket.Configuration()
+            config.readAhead = false
+            app.webSocket("echo", configuration: config) { _, ws in
+                for try await message in ws.messages { try await ws.send(message) }
+            }
+            try await withRunningServer(app) { port in
+                let messages: [UInt8] = [0x81, 0x81, 0, 0, 0, 0, 65, 0x81, 0x81, 0, 0, 0, 0, 66]
+                let endings: [([UInt8], UInt16)] = [
+                    (Self.maskedClose + [0x89, 0x80, 0, 0, 0, 0], 1000),  // Normal Close followed by Ping.
+                    ([0x83, 0x80, 0, 0, 0, 0], 1002),  // Reserved opcode.
+                    ([0x88, 0x82, 0, 0, 0, 0, 0x13, 0x88], 1002),  // Close(5000).
+                    ([0x88, 0x82, 0, 0, 0, 0, 0xff, 0xff], 1002),  // Close(65535).
+                ]
+                for (ending, code) in endings {
+                    try await RawTestConnection.withConnection(port: port) { connection in
+                        try await connection.send(Self.rawHandshake(path: "/echo"))
+                        _ = try await connection.read(through: [13, 10, 13, 10])
+                        try await connection.send(messages + ending)
+                        let frames = try await connection.readToEnd()
+                        #expect(frames == [0x81, 1, 65, 0x81, 1, 66, 0x88, 2, UInt8(code >> 8), UInt8(truncatingIfNeeded: code)])
+                    }
+                }
             }
         }
     }

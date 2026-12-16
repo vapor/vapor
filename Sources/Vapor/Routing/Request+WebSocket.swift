@@ -55,6 +55,7 @@ extension Request {
             maxOutboundBufferSize: configuration.maxOutboundBufferSize,
             closeTimeout: configuration.closeTimeout
         )
+        settings.readAhead = configuration.readAhead
         #if Compression
         if configuration.perMessageDeflate { settings.perMessageDeflate = .vapor }
         #endif
