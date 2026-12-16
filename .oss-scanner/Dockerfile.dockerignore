@@ -1,0 +1,5 @@
+.git
+**/.build
+**/.swiftpm
+**/Package.resolved
+**/.env*
