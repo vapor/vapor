@@ -1,6 +1,7 @@
 #if Compression
 import CVaporZlib
 import HTTPTypes
+import NIOCore
 #if canImport(FoundationEssentials)
 import FoundationEssentials
 #else
@@ -98,20 +99,17 @@ import Foundation
 /// Pull-based decoding with bounded output and limited read-ahead for uneven expansion.
 /// Owned by a single read at a time through RequestBodyStream's checkout/stow protocol.
 final class HTTPBodyDecompressor {
-    private let source: RequestBodyStream
+    private let source: any RequestBodyReader
     private let codec: HTTPBodyCodec
     private let limit: ServerConfiguration.RequestDecompressionConfiguration.DecompressionLimit
-    // Bound the compressed input queued behind a highly compressible prefix. At the default
-    // ratio, 64 KiB of read-ahead can cover up to 1.56 MiB of decoded data.
     private static let maxReadAhead = 64 * 1024
-    private var remainingInput = Data()
-    private var received = 0
+    private(set) var remainingInput = ByteBuffer()
     private var produced = 0
     private var sourceEnded = false
     private var pendingOutput = false
 
     init(
-        source: RequestBodyStream, coding: HTTPBodyCodec.Coding,
+        source: any RequestBodyReader, coding: HTTPBodyCodec.Coding,
         limit: ServerConfiguration.RequestDecompressionConfiguration.DecompressionLimit
     ) throws {
         self.source = source
@@ -119,12 +117,28 @@ final class HTTPBodyDecompressor {
         self.limit = limit
     }
 
+    // A transport chunk may extend past the window. Only credit the next 64 KiB, even
+    // when the entire compressed body arrived in a single read.
+    private var creditedInput: Int {
+        self.codec.totalInput + min(self.remainingInput.readableBytes, Self.maxReadAhead)
+    }
+
+    private func enqueue(_ bytes: Span<UInt8>) {
+        // Reclaim the consumed prefix when at least half the buffer has been read.
+        // This bounds retained storage while amortizing the cost of moving unread bytes.
+        if self.remainingInput.readerIndex >= self.remainingInput.readableBytes {
+            self.remainingInput.discardReadBytes()
+        }
+        self.remainingInput.writeBytes(bytes.bytes)
+    }
+
     func read() async throws -> Data? {
         while true {
             let output: Data
-            if !self.remainingInput.isEmpty || self.pendingOutput {
-                let result = try self.codec.process(self.remainingInput.span)
-                self.remainingInput = self.remainingInput.dropFirst(result.consumed)
+            if self.remainingInput.readableBytes > 0 || self.pendingOutput {
+                let input = self.remainingInput
+                let result = try self.codec.process(input.readableBytesUInt8Span)
+                self.remainingInput.moveReaderIndex(forwardBy: result.consumed)
                 output = result.output
             } else if self.sourceEnded {
                 guard self.codec.complete else {
@@ -136,10 +150,9 @@ final class HTTPBodyDecompressor {
                 // needs to outlive the read when the decoded output fills the buffer.
                 output = try await self.source.read { bytes, ended in
                     self.sourceEnded = ended
-                    self.received += bytes.count
                     let result = try self.codec.process(bytes)
                     if result.consumed < bytes.count {
-                        self.remainingInput = bytes.extracting(result.consumed...).withUnsafeBufferPointer { unsafe Data(buffer: $0) }
+                        self.enqueue(bytes.extracting(result.consumed...))
                     }
                     return result.output
                 }
@@ -148,16 +161,15 @@ final class HTTPBodyDecompressor {
             // A socket read can end in the middle of a highly compressible region. Before
             // rejecting it, read just enough real input to cover this output, without inflating
             // further or trusting Content-Length. Never read ahead for an absolute size limit.
-            while self.limit.exceeded(compressed: self.received, decompressed: self.produced) {
+            while self.limit.exceeded(compressed: self.creditedInput, decompressed: self.produced) {
                 guard case .ratio = self.limit.storage, !self.codec.complete, !self.sourceEnded,
-                    self.remainingInput.count < Self.maxReadAhead
+                    self.remainingInput.readableBytes < Self.maxReadAhead
                 else {
                     throw Abort(.contentTooLarge, headers: .connectionClose, reason: "Request decompression limit exceeded")
                 }
                 try await self.source.read { bytes, ended in
                     self.sourceEnded = ended
-                    self.received += bytes.count
-                    bytes.withUnsafeBufferPointer { unsafe self.remainingInput.append(contentsOf: $0) }
+                    self.enqueue(bytes)
                 }
             }
             self.pendingOutput = output.count == self.codec.capacity && !self.codec.complete

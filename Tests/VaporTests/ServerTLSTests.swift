@@ -482,6 +482,19 @@ struct ServerTLSTests {
         }
     }
 
+    private static let connectionHeaderNames = ["connection", "keep-alive", "proxy-connection", "upgrade", "transfer-encoding"]
+
+    private static func responseWithConnectionHeaders() -> Response {
+        var response = Response(body: "world")
+        response.headers[.connection] = "keep-alive"
+        response.headers[.keepAlive] = "timeout=5"
+        response.headers[HTTPField.Name("Proxy-Connection")!] = "keep-alive"
+        response.headers[.upgrade] = "websocket"
+        response.headers[.transferEncoding] = "chunked"
+        response.headers[.cacheControl] = "no-cache"
+        return response
+    }
+
     @Test("HTTP/1.1 client is served when the server also offers HTTP/2", .timeLimit(.minutes(1)))
     func testHTTP1ClientAgainstHTTP2EnabledServer() async throws {
         try await withApp { app in
@@ -491,7 +504,7 @@ struct ServerTLSTests {
                 privateKey: credentials.privateKey
             )
             app.serverConfiguration.httpVersions = [.http1_1, .http2]
-            app.get("hello") { _ in "world" }
+            app.get("hello") { _ in Self.responseWithConnectionHeaders() }
             app.get("version") { req in "\(req.version.major).\(req.version.minor)" }
 
             try await withRunningServer(app) { port in
@@ -503,6 +516,9 @@ struct ServerTLSTests {
                     )
                     #expect(response.status == .ok)
                     #expect(response.version == .http1_1)
+                    #expect(response.headers.first(name: "keep-alive") == "timeout=5")
+                    #expect(response.headers.first(name: "proxy-connection") == "keep-alive")
+                    #expect(response.headers.first(name: "upgrade") == "websocket")
                     #expect(try await response.body.collect(upTo: 1024).string == "world")
 
                     let versionResponse = try await client.execute(
@@ -524,7 +540,7 @@ struct ServerTLSTests {
                 privateKey: credentials.privateKey
             )
             app.serverConfiguration.httpVersions = [.http1_1, .http2]
-            app.get("hello") { _ in "world" }
+            app.get("hello") { _ in Self.responseWithConnectionHeaders() }
             app.get("version") { req in "\(req.version.major).\(req.version.minor)" }
 
             try await withRunningServer(app) { port in
@@ -537,6 +553,10 @@ struct ServerTLSTests {
                     )
                     #expect(response.status == .ok)
                     #expect(response.version == .http2)
+                    for name in Self.connectionHeaderNames {
+                        #expect(!response.headers.contains(name: name))
+                    }
+                    #expect(response.headers.first(name: "cache-control") == "no-cache")
                     #expect(try await response.body.collect(upTo: 1024).string == "world")
 
                     let versionResponse = try await client.execute(
@@ -619,7 +639,7 @@ struct ServerTLSTests {
             )
             // Offer HTTP/3 only.
             app.serverConfiguration.httpVersions = [.http3]
-            app.get("hello") { _ in "world" }
+            app.get("hello") { _ in Self.responseWithConnectionHeaders() }
             app.get("version") { req in "\(req.version.major).\(req.version.minor)" }
 
             try await withRunningServer(app) { port in
@@ -643,6 +663,10 @@ struct ServerTLSTests {
                         switch part {
                         case .head(let header):
                             #expect(header.status == .ok)
+                            for name in Self.connectionHeaderNames {
+                                #expect(header.headerFields[HTTPField.Name(name)!] == nil)
+                            }
+                            #expect(header.headerFields[.cacheControl] == "no-cache")
                         case .body(let body):
                             #expect(String(buffer: body) == "world")
                         case .end:

@@ -74,14 +74,7 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
                 status: vaporResponse.status,
                 headerFields: vaporResponse.headers
             )
-            // Framing belongs to the transport. NIO adds chunked encoding for HTTP/1.1
-            // streams; forwarding this header into HTTP/2 would make the response invalid.
-            httpResponse.headerFields[.transferEncoding] = nil
-            // An early 413 closes an HTTP/1 connection with unread bytes. HTTP/2 and HTTP/3
-            // handle the individual stream and forbid the Connection field.
-            if httpVersion.major >= 2 {
-                httpResponse.headerFields[.connection] = nil
-            }
+            httpResponse.headerFields.prepareForTransport(httpVersion)
 
             // 4. Send the response head and body
             guard let sender = responseSender.take() else {
@@ -179,6 +172,19 @@ struct ResponseBodyLengthMismatch: Error, CustomStringConvertible {
 }
 
 extension HTTPFields {
+    private static let proxyConnection = HTTPField.Name("Proxy-Connection")!
+
+    /// NIO handles framing, including chunked transfer for HTTP/1.1 streams. Multiplexed
+    /// protocols also forbid connection-specific response fields (RFC 9113 §8.2.2).
+    fileprivate mutating func prepareForTransport(_ version: HTTPVersion) {
+        self[.transferEncoding] = nil
+        guard version.major >= 2 else { return }
+        self[.connection] = nil
+        self[.keepAlive] = nil
+        self[Self.proxyConnection] = nil
+        self[.upgrade] = nil
+    }
+
     /// `Connection: close`, for the response to a request whose body we have decided not to finish
     /// reading — a 413, in practice.
     ///

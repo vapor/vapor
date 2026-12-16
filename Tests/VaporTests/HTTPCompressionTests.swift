@@ -4,6 +4,7 @@ import RoutingKit
 import VaporTesting
 import HTTPTypes
 import AsyncHTTPClient
+import NIOCore
 import NIOHTTPCompression
 import NIOSSL
 import Foundation
@@ -273,14 +274,34 @@ struct HTTPCompressionTests {
         }
     }
 
-    @Test("A highly compressible prefix can be followed by incompressible bytes", arguments: [false, true])
-    func mixedRatio(streamed: Bool) async throws {
-        // 256 KiB of zeros followed by 256 KiB of deterministic pseudo-random data.
-        var payload = Data(count: 256 * 1024)
+    // Control read boundaries without relying on how the socket splits or coalesces writes.
+    private final class ChunkedInput: RequestBodyReader {
+        let data: Data
+        let chunkSize: Int
+        var offset = 0
+
+        init(_ data: Data, chunkSize: Int) {
+            self.data = data
+            self.chunkSize = chunkSize
+        }
+
+        func read<R>(_ body: (Span<UInt8>, Bool) async throws -> R) async throws -> R {
+            let start = self.offset
+            self.offset = min(start + self.chunkSize, self.data.count)
+            return try await body(self.data.span.extracting(start..<self.offset), start == self.data.count)
+        }
+    }
+
+    // Alternate runs of zeros and deterministic pseudo-random bytes.
+    private static func mixedPayload(zeros: Int, random: Int, repetitions: Int = 1) throws -> (payload: Data, compressed: Data) {
+        var payload = Data()
         var seed: UInt32 = 42
-        for _ in 0..<(256 * 1024) {
-            seed = seed &* 1_664_525 &+ 1_013_904_223
-            payload.append(UInt8(truncatingIfNeeded: seed >> 24))
+        for _ in 0..<repetitions {
+            payload.append(Data(count: zeros))
+            for _ in 0..<random {
+                seed = seed &* 1_664_525 &+ 1_013_904_223
+                payload.append(UInt8(truncatingIfNeeded: seed >> 24))
+            }
         }
         let codec = try HTTPBodyCodec(coding: .gzip, compressing: true)
         var data = Data()
@@ -288,7 +309,46 @@ struct HTTPCompressionTests {
             let step = try codec.process(payload.span.extracting(codec.totalInput...), flush: .finish)
             data.append(step.output)
         }
-        let compressed = data
+        return (payload, data)
+    }
+
+    @Test("The 64 KiB ratio window applies regardless of transport chunk size")
+    func readAheadCutoff() async throws {
+        let (_, compressed) = try Self.mixedPayload(zeros: 2 * 1024 * 1024, random: 2 * 1024 * 1024)
+        for chunkSize in [2048, 64 * 1024, 96 * 1024, compressed.count] {
+            let decoder = try HTTPBodyDecompressor(
+                source: ChunkedInput(compressed, chunkSize: chunkSize), coding: .gzip, limit: .ratio(25))
+            await #expect {
+                while try await decoder.read() != nil {}
+            } throws: { error in
+                (error as? Abort)?.status == .contentTooLarge
+            }
+        }
+    }
+
+    @Test("Read-ahead storage reuses the space occupied by consumed input")
+    func readAheadStorage() async throws {
+        // Just over 25:1, so the decoder needs more input on successive reads until EOF.
+        let (payload, compressed) = try Self.mixedPayload(zeros: 16_384, random: 560, repetitions: 640)
+        try #require(payload.count > compressed.count * 25)
+        let input = ChunkedInput(compressed, chunkSize: 2048)
+        let decoder = try HTTPBodyDecompressor(source: input, coding: .gzip, limit: .ratio(25))
+        var peakCapacity = 0
+        await #expect {
+            while try await decoder.read() != nil {
+                peakCapacity = max(peakCapacity, decoder.remainingInput.capacity)
+            }
+        } throws: { error in
+            (error as? Abort)?.status == .contentTooLarge
+        }
+        #expect(input.offset == compressed.count)
+        // Allow for compaction at half full, an extra transport read and power-of-two allocation.
+        #expect(peakCapacity <= 256 * 1024)
+    }
+
+    @Test("A highly compressible prefix can be followed by incompressible bytes", arguments: [false, true])
+    func mixedRatio(streamed: Bool) async throws {
+        let (payload, compressed) = try Self.mixedPayload(zeros: 256 * 1024, random: 256 * 1024)
         #expect(compressed.count > payload.count / 3)
         try await self.withServer { app in
             app.on(.post, "mixed", maxBodySize: "1mb") { request async throws in

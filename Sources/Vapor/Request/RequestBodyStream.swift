@@ -12,7 +12,7 @@ import Foundation
 ///
 /// A body is single-consumer: a read that finds the reader already checked out throws
 /// ``RequestBodyAlreadyBeingRead`` rather than silently reporting end-of-body.
-package final class RequestBodyStream: Sendable {
+package final class RequestBodyStream: Sendable, RequestBodyReader {
     #if Compression
     private final class DecoderStorage: Sendable {
         let value: Mutex<HTTPBodyDecompressor?>
@@ -103,7 +103,7 @@ package final class RequestBodyStream: Sendable {
     /// that is `true` at end-of-body (the span is then empty). The single primitive behind
     /// ``collect(max:)``, ``drain(max:)`` and ``RequestBodyReader``. The span borrows this stream's
     /// chunk buffer, so it is valid only for the call — copy out what you keep.
-    func read<R>(_ body: (Span<UInt8>, Bool) async throws -> R) async throws -> R {
+    package func read<R>(_ body: (Span<UInt8>, Bool) async throws -> R) async throws -> R {
         // Check the reader out of the lock (synchronously); the `await`s below happen outside it.
         let checkout = try self.state.withLock { state throws -> sending Checkout in
             #if Compression
@@ -203,7 +203,8 @@ package final class RequestBodyStream: Sendable {
 
     #if Compression
     private func stow(_ decoder: sending HTTPBodyDecompressor, finished: Bool, consumed: Int) {
-        let box = DecoderStorage(decoder)
+        // Release the codec and its input buffer as soon as the stream ends.
+        let box = finished ? nil : DecoderStorage(decoder)
         self.state.withLock { state in
             state.decompressor = box
             state.finished = finished
