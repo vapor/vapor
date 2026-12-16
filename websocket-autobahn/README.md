@@ -46,16 +46,16 @@ swift test --package-path websocket-autobahn
 
 ## Local baseline
 
-On an Apple Silicon Mac with Swift 6.4.4 and Docker Desktop, the CLI completed `full` in 42.1 seconds including an incremental Development build. A cold build and the first image download add time.
+On an Apple Silicon Mac with Swift 6.4.4 and Docker Desktop, the CLI completed `full` in 74.6 seconds including an incremental Development build. A cold build and the first image download add time.
 
 | Profile | Client runtime | Results |
 | --- | ---: | --- |
-| Core | 13.8 s | 233 OK, 11 non-strict, 3 informational, 0 failures |
-| Limits | 16.5 s | 30 OK, 24 failures with close code 1009 |
-| Compression | 2.9 s | 216 skipped |
+| Core | 13.6 s | 233 OK, 11 non-strict, 3 informational, 0 failures |
+| Limits | 48.4 s | 54 OK |
+| Compression | 2.6 s | 216 skipped |
 
-The echo route keeps Vapor's default 1 MiB incoming message limit. The 24 cases in groups 9.1–9.4 that expect echoes of 4, 8 or 16 MiB fail, usually with close code 1009. Consequently `limits` and `full` exit with code 1. The current server declines compression.
+Only `/autobahn/echo` opts into 16 MiB incoming messages and a 16 MiB outbound buffer plus 10 bytes for the largest frame header. Other routes keep the defaults of 1 MiB inbound and 4 MiB queued outbound. The current server declines compression.
 
 ## CI
 
-Use `core` for pull requests that affect the WebSocket or HTTP server code. Upload `websocket-autobahn/reports/` on failure. Keep the Swift HTTP/2 and HTTP/3 Extended CONNECT tests because Autobahn exercises HTTP/1.1 Upgrade here. Run `full` manually or on a schedule to track changes in size limits and compression support.
+Use `core` for pull requests that affect the WebSocket or HTTP server code. Upload `websocket-autobahn/reports/` on failure. Keep the Swift HTTP/2 and HTTP/3 Extended CONNECT tests because Autobahn exercises HTTP/1.1 Upgrade here. Run `full` manually or on a schedule to check large messages and compression support.

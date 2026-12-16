@@ -210,6 +210,31 @@ struct WebSocketTests {
         }
     }
 
+    @Test("An echo route can return 4 MiB when its buffer includes space for the header", .timeLimit(.minutes(1)))
+    func largeMessageEcho() async throws {
+        let size = 4 << 20
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("echo", configuration: .init(maxMessageSize: size, maxOutboundBufferSize: size + 10)) { _, ws in
+                for try await message in ws.messages {
+                    try await ws.send(message)
+                }
+            }
+
+            try await withRunningServer(app) { port in
+                try await TestWebSocketClient.withWebSocket(port: port, path: "/echo") { socket in
+                    let payload = [UInt8](repeating: 42, count: size)
+                    try await socket.send(.binary, payload)
+                    guard case .binary(let echo) = try await socket.next() else {
+                        Issue.record("Expected a binary echo")
+                        return
+                    }
+                    #expect(echo.elementsEqual(payload))
+                    try await socket.close()
+                }
+            }
+        }
+    }
+
     @Test("A fragmented message is delivered whole, with control frames answered in between")
     func testFragmentedMessage() async throws {
         try await withApp(configReader: testConfigReader) { app in

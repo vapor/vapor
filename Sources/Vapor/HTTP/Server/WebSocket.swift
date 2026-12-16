@@ -133,11 +133,20 @@ extension WebSocket {
         /// The largest message accepted from the client, in bytes.
         public var maxMessageSize: Int
 
+        /// Maximum queued outbound bytes, including frame headers. Defaults to 4 MiB.
+        /// Allow at least 127 bytes for a full Pong frame. Close has its own reserved space.
+        public var maxOutboundBufferSize: Int
+
         /// Total budget from the first Close request through transport teardown.
         public var closeTimeout: Duration
 
-        public init(maxMessageSize: Int = 1 << 20, closeTimeout: Duration = .seconds(5)) {
+        public init(
+            maxMessageSize: Int = 1 << 20,
+            maxOutboundBufferSize: Int = 4 << 20,
+            closeTimeout: Duration = .seconds(5)
+        ) {
             self.maxMessageSize = maxMessageSize
+            self.maxOutboundBufferSize = maxOutboundBufferSize
             self.closeTimeout = closeTimeout
         }
     }

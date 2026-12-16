@@ -60,6 +60,7 @@ extension Request {
             subprotocol: subprotocol,
             configuration: .init(
                 maxMessageSize: configuration.maxMessageSize,
+                maxOutboundBufferSize: configuration.maxOutboundBufferSize,
                 closeTimeout: configuration.closeTimeout
             ),
             onUpgrade: { inbound, outbound in
