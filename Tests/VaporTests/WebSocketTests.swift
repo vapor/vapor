@@ -185,6 +185,97 @@ struct WebSocketTests {
 
     // MARK: Framing
 
+    #if Compression
+    private static func compressedHandshake(path: String) -> String {
+        Self.rawHandshake(path: path).replacingOccurrences(
+            of: "\r\n\r\n", with: "\r\nSec-WebSocket-Extensions: permessage-deflate; server_max_window_bits=9\r\n\r\n")
+    }
+
+    @Test("Deflate is opt-in and spans fragments, leaving Ping and Close uncompressed", .timeLimit(.minutes(1)))
+    func compressedEcho() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            var config = WebSocket.Configuration()
+            config.perMessageDeflate = true
+            app.webSocket("echo", configuration: config) { _, socket in
+                for try await message in socket.messages {
+                    #expect(message == .text("Hello"))
+                    try await socket.send(message)
+                }
+            }
+            app.webSocket("plain") { _, socket in
+                for try await _ in socket.messages {}
+            }
+            try await withRunningServer(app) { port in
+                try await RawTestConnection.withConnection(port: port) { connection in
+                    try await connection.send(Self.compressedHandshake(path: "/echo"))
+                    let head = String(decoding: try await connection.read(through: [13, 10, 13, 10]), as: UTF8.self).lowercased()
+                    #expect(head.contains("sec-websocket-extensions: permessage-deflate"))
+                    #expect(head.contains("server_max_window_bits=9"))
+                    // RFC 7692 section 7.2.3.1, with a Ping interleaved and a zero mask.
+                    try await connection.send([0x41, 0x83, 0, 0, 0, 0, 0xf2, 0x48, 0xcd])
+                    try await connection.send([0x89, 0x81, 0, 0, 0, 0, 42])
+                    let pong = try await connection.read(count: 3)
+                    #expect(pong == [0x8a, 1, 42])
+                    try await connection.send([0x80, 0x84, 0, 0, 0, 0, 0xc9, 0xc9, 7, 0])
+                    let echo = try await connection.read(count: 9)
+                    #expect(echo == [0xc1, 7, 0xf2, 0x48, 0xcd, 0xc9, 0xc9, 7, 0])
+                    // The peer may use a final DEFLATE block or send the next message uncompressed.
+                    let messages: [[UInt8]] = [
+                        [0xc1, 0x88, 0, 0, 0, 0, 0xf3, 0x48, 0xcd, 0xc9, 0xc9, 7, 0, 0],
+                        [0x81, 0x85, 0, 0, 0, 0] + Array("Hello".utf8),
+                    ]
+                    for message in messages {
+                        try await connection.send(message)
+                        let reply = try await connection.read(count: 9)
+                        #expect(reply == echo)
+                    }
+                    try await connection.send(Self.maskedClose)
+                    let close = try await connection.read(count: 4)
+                    #expect(close == [0x88, 2, 3, 232])
+                }
+                try await RawTestConnection.withConnection(port: port) { connection in
+                    try await connection.send(Self.compressedHandshake(path: "/plain"))
+                    let head = String(decoding: try await connection.read(through: [13, 10, 13, 10]), as: UTF8.self).lowercased()
+                    #expect(!head.contains("sec-websocket-extensions"))
+                    try await connection.send([0xc1, 0x81, 0, 0, 0, 0, 0])
+                    let close = try await connection.read(count: 4)
+                    #expect(close == [0x88, 2, 3, 234])
+                }
+            }
+        }
+    }
+
+    @Test("Deflate enforces the decoded limit and validates frame flags, syntax and UTF-8", .timeLimit(.minutes(1)))
+    func compressedInputValidation() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            var config = WebSocket.Configuration(maxMessageSize: 64)
+            config.perMessageDeflate = true
+            app.webSocket("echo", configuration: config) { _, ws in
+                for try await message in ws.messages { try await ws.send(message) }
+            }
+            let cases: [([UInt8], UInt16)] = [
+                ([0xc2, 0x86, 0, 0, 0, 0, 0x72, 0x74, 0xa4, 0x3d, 0, 0], 1009),  // 100 x "A"
+                ([0xc1, 0x83, 0, 0, 0, 0, 0xfa, 0x0f, 0], 1007),  // 0xff after inflation
+                ([0xc1, 0x81, 0, 0, 0, 0, 0xf2], 1002),  // Truncated
+                ([0xc2, 0x81, 0, 0, 0, 0, 0xff], 1002),  // Invalid DEFLATE
+                ([0xc9, 0x80, 0, 0, 0, 0], 1002),  // Compressed Ping
+                ([0x41, 0x80, 0, 0, 0, 0, 0xc0, 0x80, 0, 0, 0, 0], 1002),  // RSV1 on continuation
+            ]
+            try await withRunningServer(app) { port in
+                for (frame, code) in cases {
+                    try await RawTestConnection.withConnection(port: port) { connection in
+                        try await connection.send(Self.compressedHandshake(path: "/echo"))
+                        _ = try await connection.read(through: [13, 10, 13, 10])
+                        try await connection.send(frame)
+                        let close = try await connection.read(count: 4)
+                        #expect(close == [0x88, 2, UInt8(code >> 8), UInt8(truncatingIfNeeded: code)])
+                    }
+                }
+            }
+        }
+    }
+    #endif
+
     @Test("Messages of every length encoding survive a round trip")
     func testEveryLengthEncoding() async throws {
         try await withApp(configReader: testConfigReader) { app in

@@ -16,7 +16,7 @@ The image is pinned to Autobahn 25.10.1 for Linux amd64. Enable amd64 emulation 
 | --- | ---: | --- |
 | `core` (default) | 247 | Text and binary framing, Ping/Pong, reserved bits, opcodes, fragmentation, UTF-8 and closing handshakes |
 | `limits` | 54 | Payloads up to 16 MiB, small writes, fragmented messages and repeated round trips |
-| `compression` | 216 | Negotiation and use of the optional permessage-deflate extension |
+| `compression` | 216 | Negotiation, fragmentation and echo with permessage-deflate |
 | `full` | 517 | All three profiles, each with a fresh server, container and report |
 
 Append a profile name to the command, or supply individual case IDs with `--cases`. Use `--skip-build` to reuse an up-to-date Development debug binary.
@@ -28,12 +28,14 @@ swift run --package-path websocket-autobahn autobahn --skip-build --cases 1.1.1 
 
 The CLI starts Development on a temporary loopback port and checks that `/autobahn/echo` offers a WebSocket upgrade. The route requires the default `WebSockets` trait. It echoes text and binary messages unchanged, including empty messages and the text `close`. Autobahn opens a connection for each case, sends frames including deliberately malformed ones, then checks the replies and closing handshake.
 
+The echo route also enables `perMessageDeflate` when the default `Compression` trait is present. It negotiates independent DEFLATE dictionaries for each message in both directions. Other WebSocket routes must opt in explicitly. HTTP response compression middleware is independent of this setting.
+
 ## Reading results
 
 Each run prints a fresh directory under `websocket-autobahn/reports/`. Open `index.html` for wire traces and expected and actual outcomes. The same directory contains `index.json`, the generated `fuzzingclient.json`, `development.log` and `autobahn.log`. The CLI stops the server and removes the container when the run finishes or you press Ctrl-C.
 
 - The CLI checks both `behavior` and `behaviorClose`. A non-strict result is an allowed variation. An informational case records behaviour the protocol leaves open.
-- Only `UNIMPLEMENTED` results for the optional compression groups 12 and 13 can count as skipped. Failed close checks always count as failures.
+- Failed close checks and `UNIMPLEMENTED` results count as failures. Check that both `WebSockets` and `Compression` are enabled if the server declines compression.
 - A complete run with no failures exits with code 0. Failed cases return 1 and incomplete reports return 2. Runner errors also produce a nonzero exit. Review the expected counts in `Suite.swift` when changing the pinned image in `Runner.swift`.
 
 If a report is incomplete, check the end of `autobahn.log` for a connection timeout. On Docker Desktop the client can lose its connection to the host between cases and still exit successfully. The CLI preserves the partial report and fails the run. Rerun the affected profile to get a fresh report.
@@ -46,15 +48,15 @@ swift test --package-path websocket-autobahn
 
 ## Local baseline
 
-On an Apple Silicon Mac with Swift 6.4.4 and Docker Desktop, the CLI completed `full` in 74.6 seconds including an incremental Development build. A cold build and the first image download add time.
+The timings below are from an Apple Silicon Mac with Swift 6.4.4 and Docker Desktop. A cold build and the first image download add time. Compression exchanges 216,000 messages and can take several minutes. The CLI allows an hour for a compression run.
 
 | Profile | Client runtime | Results |
 | --- | ---: | --- |
 | Core | 13.6 s | 233 OK, 11 non-strict, 3 informational, 0 failures |
 | Limits | 48.4 s | 54 OK |
-| Compression | 2.6 s | 216 skipped |
+| Compression | Several minutes | 216 OK |
 
-Only `/autobahn/echo` opts into 16 MiB incoming messages and a 16 MiB outbound buffer plus 10 bytes for the largest frame header. Other routes keep the defaults of 1 MiB inbound and 4 MiB queued outbound. The current server declines compression.
+Only `/autobahn/echo` opts into 16 MiB incoming messages and a 16 MiB outbound buffer plus 10 bytes for the largest frame header. The incoming limit applies to both compressed and inflated data. Other routes keep the defaults of 1 MiB inbound and 4 MiB queued outbound.
 
 ## CI
 

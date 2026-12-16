@@ -137,6 +137,12 @@ extension WebSocket {
         /// Allow at least 127 bytes for a full Pong frame. Close has its own reserved space.
         public var maxOutboundBufferSize: Int
 
+        #if Compression
+        /// Negotiate permessage-deflate with independent messages. Off by default.
+        /// Avoid compressing secrets together with peer-controlled data.
+        public var perMessageDeflate = false
+        #endif
+
         /// Total budget from the first Close request through transport teardown.
         public var closeTimeout: Duration
 

@@ -60,10 +60,11 @@ func routes(_ app: Application) async throws {
     // Autobahn expects an exact echo, including empty messages and the text "close".
     // Its largest message needs 16 MiB plus a 10-byte server frame header on the way back.
     let autobahnMessageSize = 16 << 20
-    app.webSocket(
-        "autobahn", "echo",
-        configuration: .init(maxMessageSize: autobahnMessageSize, maxOutboundBufferSize: autobahnMessageSize + 10)
-    ) { _, socket in
+    var autobahn = WebSocket.Configuration(maxMessageSize: autobahnMessageSize, maxOutboundBufferSize: autobahnMessageSize + 10)
+    #if Compression
+    autobahn.perMessageDeflate = true
+    #endif
+    app.webSocket("autobahn", "echo", configuration: autobahn) { _, socket in
         for try await message in socket.messages {
             try await socket.send(message)
         }

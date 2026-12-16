@@ -56,13 +56,11 @@ struct Report {
         let behaviorClose: String
         let remoteCloseCode: Int?
 
-        func outcome(for id: String) -> String {
+        var outcome: String {
             guard ["OK", "INFORMATIONAL"].contains(self.behaviorClose) else { return "failed" }
             switch self.behavior {
             case "OK", "NON-STRICT", "INFORMATIONAL":
                 return self.behavior
-            case "UNIMPLEMENTED" where id.hasPrefix("12.") || id.hasPrefix("13."):
-                return "compression skipped"
             default:
                 return "failed"
             }
@@ -77,7 +75,7 @@ struct Report {
         let index = try JSONDecoder().decode([String: [String: Result]].self, from: data)
         self.suite = suite
         self.results = index["Vapor"] ?? [:]
-        self.counts = Dictionary(grouping: self.results) { id, result in result.outcome(for: id) }.mapValues(\.count)
+        self.counts = Dictionary(grouping: self.results.values, by: \.outcome).mapValues(\.count)
     }
 
     var status: Int32 {
@@ -91,7 +89,7 @@ struct Report {
         let summary = self.counts.map { "\($0.value) \($0.key)" }.sorted().joined(separator: ", ")
         print("\(self.results.count)/\(self.suite.count) cases reported. \(summary)")
         for (id, result) in self.results.sorted(by: { $0.key.compare($1.key, options: .numeric) == .orderedAscending })
-        where result.outcome(for: id) == "failed" {
+        where result.outcome == "failed" {
             let code = result.remoteCloseCode.map(String.init) ?? "none"
             print("  \(id): \(result.behavior), close \(result.behaviorClose) (code \(code))")
         }

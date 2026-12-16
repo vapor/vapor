@@ -50,7 +50,15 @@ extension Request {
 
         let handshake = identity.request
         let subprotocol = handshake.subprotocols.first { subprotocols.contains($0) }
-        let head = handshake.response(subprotocol: subprotocol)
+        var settings = NIOHTTPServer.WebSocketConfiguration(
+            maxMessageSize: configuration.maxMessageSize,
+            maxOutboundBufferSize: configuration.maxOutboundBufferSize,
+            closeTimeout: configuration.closeTimeout
+        )
+        #if Compression
+        if configuration.perMessageDeflate { settings.perMessageDeflate = .vapor }
+        #endif
+        let head = handshake.response(subprotocol: subprotocol, configuration: settings)
 
         // Built without touching the content headers: a handshake response has no body to describe.
         var response = Response(status: head.status, headersNoUpdate: head.headerFields, body: .empty)
@@ -58,11 +66,7 @@ extension Request {
         response.webSocketUpgrade = WebSocketUpgrade(
             handshake: identity,
             subprotocol: subprotocol,
-            configuration: .init(
-                maxMessageSize: configuration.maxMessageSize,
-                maxOutboundBufferSize: configuration.maxOutboundBufferSize,
-                closeTimeout: configuration.closeTimeout
-            ),
+            configuration: settings,
             onUpgrade: { inbound, outbound in
                 try await onUpgrade(request, WebSocket(inbound: inbound, outbound: outbound, subprotocol: subprotocol))
             }

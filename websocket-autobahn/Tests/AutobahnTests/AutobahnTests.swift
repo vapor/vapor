@@ -26,7 +26,7 @@ func selectCases() throws {
     #expect(throws: (any Error).self) { try Autobahn.parse(["limits", "--cases", "9.1.1"]) }
 }
 
-@Test("Only unsupported compression cases are skipped. Failed closes always fail.")
+@Test("Missing compression support and failed close checks fail the suite")
 func outcomes() throws {
     let data = Data(
         #"""
@@ -46,7 +46,7 @@ func outcomes() throws {
     let suite = Suite(cases: ["1.1.1", "3.2", "7.1.6", "12.1.1", "13.1.1", "9.1.4", "5.1", "4.1.1"])
     let report = try Report(suite: suite, data: data)
     #expect(report.status == 1)
-    #expect(report.counts == ["OK": 1, "NON-STRICT": 1, "INFORMATIONAL": 1, "compression skipped": 1, "failed": 4])
+    #expect(report.counts == ["OK": 1, "NON-STRICT": 1, "INFORMATIONAL": 1, "failed": 5])
 }
 
 @Test("Missing, partial and mismatched results cannot pass")

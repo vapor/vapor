@@ -25,8 +25,10 @@ struct Runner: Sendable {
                 try await self.runClient(in: directory)
             }
             group.addTask {
-                try await Task.sleep(for: .seconds(900))
-                throw ValidationError("Autobahn timed out after 15 minutes. See autobahn.log.")
+                // Each compression case exchanges 1,000 messages, some in 256-byte fragments.
+                let minutes = suite.cases.contains { $0.hasPrefix("12.") || $0.hasPrefix("13.") } ? 60 : 15
+                try await Task.sleep(for: .seconds(minutes * 60))
+                throw ValidationError("Autobahn timed out after \(minutes) minutes. See autobahn.log.")
             }
             defer { group.cancelAll() }
             try await group.next()

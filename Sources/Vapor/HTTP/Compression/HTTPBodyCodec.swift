@@ -22,12 +22,16 @@ import Foundation
     private var buffer: Data
     var capacity: Int { self.buffer.count }
 
-    init(coding: Coding, compressing: Bool, capacity: Int = 16_384) throws {
+    convenience init(coding: Coding, compressing: Bool, capacity: Int = 16_384) throws {
+        try self.init(windowBits: coding == .gzip ? 31 : 15, compressing: compressing, capacity: capacity)
+    }
+
+    /// Negative window bits select raw DEFLATE for WebSocket messages, without an HTTP wrapper.
+    init(windowBits: Int32, compressing: Bool, capacity: Int = 16_384) throws {
         self.compressing = compressing
         self.buffer = Data(count: max(64, min(capacity, 65_536)))
         unsafe self.stream = .allocate(capacity: 1)
         unsafe self.stream.initialize(to: z_stream())
-        let windowBits: Int32 = coding == .gzip ? 31 : 15
         let result =
             if compressing {
                 unsafe deflateInit2_(
@@ -50,8 +54,11 @@ import Foundation
         unsafe self.stream.deallocate()
     }
 
+    /// At a sync point the inflater is waiting for the four bytes omitted by RFC 7692.
+    var atSyncPoint: Bool { unsafe inflateSyncPoint(self.stream) == 1 }
+
     /// Performs bounded work, producing at most `capacity` bytes. The caller drives backpressure.
-    func process(_ input: Span<UInt8>, flush: Flush = .none) throws -> (consumed: Int, output: Data) {
+    func process(_ input: Span<UInt8>, flush: Flush = .none, allowTrailingBlock: Bool = false) throws -> (consumed: Int, output: Data) {
         guard !self.complete else {
             if !input.isEmpty { throw Abort(.badRequest, reason: "Trailing data in compressed request body") }
             return (0, Data())
@@ -88,7 +95,7 @@ import Foundation
         }
         self.totalInput += consumed
         self.complete = result == Z_STREAM_END
-        if !self.compressing && self.complete && consumed < input.count {
+        if !self.compressing && self.complete && consumed < input.count && !allowTrailingBlock {
             throw Abort(.badRequest, reason: "Trailing data in compressed request body")
         }
         // The next call reuses the storage once the caller has handed off this slice.
