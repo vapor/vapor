@@ -42,9 +42,9 @@ public struct ResponseCompressionMiddleware: Middleware {
         var response = try await next.respond(to: request)
         let policy = self.configuration
         guard response.status.kind != .informational,
-            response.status != .noContent, response.status != .resetContent, response.status != .notModified,
-            response.status != .partialContent, response.headers[.contentRange] == nil,
-            response.body.count != 0, response.headers[.contentEncoding] == nil,
+            response.status != .noContent, response.status != .resetContent,
+            response.status == .notModified || response.body.count != 0,
+            response.headers[.contentEncoding] == nil,
             policy.mediaTypes.contains(response.headers.contentType)
         else { return response }
 
@@ -56,6 +56,9 @@ public struct ResponseCompressionMiddleware: Middleware {
         if !vary.contains("*") && !vary.contains("accept-encoding") {
             response.headers.append(.init(name: .vary, value: "Accept-Encoding"))
         }
+        // Range responses share the cache key, but their offsets describe the original bytes.
+        guard response.status != .partialContent, response.headers[.contentRange] == nil else { return response }
+
         let coding: HTTPBodyCodec.Coding
         switch Self.negotiate(request.headers[.acceptEncoding]) {
         case .compress(let selected): coding = selected
@@ -65,11 +68,16 @@ public struct ResponseCompressionMiddleware: Middleware {
             // Do not retain representation headers (such as ETag) from the rejected response.
             return Response(status: .notAcceptable, headers: [.vary: response.headers[.vary] ?? "Accept-Encoding"])
         }
-        response.headers[.contentEncoding] = coding.rawValue
         // A strong validator for the identity bytes cannot be a strong validator for encoded bytes.
-        if let etag = response.headers[.eTag], !etag.hasPrefix("W/") {
-            response.headers[.eTag] = "W/" + etag
+        if let etag = response.headers[.eTag] {
+            response.headers[.eTag] = HTTPFields.weakETag(etag)
         }
+        // A 304 carries the selected validator and Vary, but has no content to encode.
+        if response.status == .notModified {
+            response.headers[.contentLength] = nil
+            return response
+        }
+        response.headers[.contentEncoding] = coding.rawValue
         // HEAD describes the encoded GET. Omit its unknown length without running the producer.
         if request.method == .head {
             response.body = .empty

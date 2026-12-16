@@ -290,6 +290,33 @@ struct HTTPCompressionTests {
         }
     }
 
+    @Test("Compressed files revalidate with the ETag sent to the client", arguments: [false, true])
+    func revalidateFile(advanced: Bool) async throws {
+        try await self.withServer(decodeResponses: false) { app in
+            let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Utilities")
+            app.middleware.use(app.makeFileMiddleware(publicDirectory: directory.path, advancedETagComparison: advanced))
+        } test: { client in
+            for encoding in ["gzip", "identity"] {
+                let first = try await client.get("/foo.txt", headers: [.acceptEncoding: encoding])
+                #expect(first.status == .ok)
+                #expect(first.headers[.contentEncoding] == (encoding == "gzip" ? "gzip" : nil))
+                let tag = try #require(first.headers[.eTag])
+                if encoding == "gzip" {
+                    #expect(tag.hasPrefix("W/\"") && tag.hasSuffix("\""))
+                }
+                _ = try await first.body.data()
+                let cached = try await client.get("/foo.txt", headers: [.acceptEncoding: encoding, .ifNoneMatch: tag])
+                #expect(cached.status == .notModified)
+                #expect(cached.headers[.eTag] == tag)
+                #expect(cached.headers[.vary] == "Accept-Encoding")
+                if let length = cached.headers[.contentLength] {
+                    #expect(length == first.headers[.contentLength])
+                }
+                try #expect(await cached.body.data()?.isEmpty != false)
+            }
+        }
+    }
+
     @Test("Response metadata and bodies excluded from compression")
     func responseMetadata() async throws {
         try await self.withServer { app in
