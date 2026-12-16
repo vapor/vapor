@@ -57,6 +57,13 @@ func routes(_ app: Application) async throws {
     }
 
     #if WebSockets
+    // Autobahn expects an exact echo, including empty messages and the text "close".
+    app.webSocket("autobahn", "echo") { _, socket in
+        for try await message in socket.messages {
+            try await socket.send(message)
+        }
+    }
+
     // Connect to ws://127.0.0.1:<listening-port>/ws. Send "close" to finish the conversation.
     app.webSocket("ws") { request, socket in
         let peer = request.remoteAddress?.description ?? "there"
