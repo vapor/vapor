@@ -127,6 +127,12 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
                 ] {
                     extra[name] = nil
                 }
+                if isExtendedConnect {
+                    // HTTP/2 and HTTP/3 reject these connection-specific response fields.
+                    extra[.keepAlive] = nil
+                    extra[.init("Proxy-Connection")!] = nil
+                    extra[.te] = nil
+                }
                 let handshakeResponse = offer.response(subprotocol: upgrade.subprotocol, additionalFields: extra)
                 try await sender.acceptWebSocketUpgrade(
                     response: handshakeResponse,

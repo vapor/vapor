@@ -10,6 +10,11 @@ import Testing
 import Vapor
 import VaporTesting
 
+#if UnstableHTTP3
+import NIOCore
+import NIOHTTPTypes
+#endif
+
 @Suite("WebSocket Tests")
 struct WebSocketTests {
     // MARK: Ported from Vapor 4
@@ -468,6 +473,58 @@ struct WebSocketTests {
             }
         }
     }
+
+    #if UnstableHTTP3
+    @Test("Extended CONNECT strips connection-specific middleware fields", .timeLimit(.minutes(1)))
+    func extendedConnectMiddlewareFields() async throws {
+        struct Stamp: Middleware {
+            func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+                var response = try await next.respond(to: request)
+                response.headers[.keepAlive] = "timeout=5"
+                response.headers[.init("Proxy-Connection")!] = "keep-alive"
+                response.headers[.te] = "trailers"
+                response.headers[.init("X-Stamped")!] = "yes"
+                return response
+            }
+        }
+        try await withApp(configReader: testConfigReader) { app in
+            let credentials = try TestCredentials.http3()
+            app.serverConfiguration.tlsConfiguration = .pemFile(
+                certificateChainPath: credentials.certificatePath,
+                privateKeyPath: credentials.privateKeyPath
+            )
+            app.serverConfiguration.httpVersions = [.http3]
+            app.serverConfiguration.enableWebSocketConnect = true
+            app.grouped(Stamp()).webSocket("ws") { _, ws in
+                for try await _ in ws.messages {}
+            }
+            try await withRunningServer(app) { port in
+                let ca = try #require(Bundle.module.url(forResource: "http3-cacert", withExtension: "pem")).path()
+                try await withTestHTTP3Client(
+                    ipAddress: "127.0.0.1", port: port, trustRootsPEMPath: ca, requireExtendedConnect: true
+                ) { inbound, outbound in
+                    var request = HTTPTypes.HTTPRequest(method: .connect, scheme: "https", authority: "localhost", path: "/ws")
+                    request.extendedConnectProtocol = "websocket"
+                    request.headerFields[.secWebSocketVersion] = "13"
+                    try await outbound.write(.head(request))
+                    var response = inbound.makeAsyncIterator()
+                    guard case .head(let head) = try await response.next() else {
+                        Issue.record("Missing WebSocket handshake response")
+                        return
+                    }
+                    try #require(head.status == .ok)
+                    #expect(head.headerFields[.keepAlive] == nil)
+                    #expect(head.headerFields[.init("Proxy-Connection")!] == nil)
+                    #expect(head.headerFields[.te] == nil)
+                    #expect(head.headerFields[.init("X-Stamped")!] == "yes")
+                    try await outbound.write(.body(ByteBuffer(bytes: Self.maskedClose)))
+                    while case .body = try await response.next() {}
+                    try await outbound.write(.end(nil))
+                }
+            }
+        }
+    }
+    #endif
 
     @Test("A coalesced first frame survives decoder removal once", .timeLimit(.minutes(1)))
     func coalescedBytes() async throws {
