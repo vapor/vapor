@@ -27,8 +27,10 @@ extension Application {
 /// Use ``Application/makeResponseCompressionMiddleware()`` to apply the application's server settings.
 /// Response compression is only enabled for routes whose middleware chain contains this middleware.
 /// To leave some routes uncompressed, register this middleware on a route group instead of the application.
-/// For eligible responses, if the client excludes both supported encodings and the uncompressed
-/// representation, the middleware returns an empty `406 Not Acceptable` response.
+/// If the client excludes both supported encodings and the uncompressed representation, the
+/// middleware returns `406 Not Acceptable` before invoking the handler. Scope the middleware to
+/// routes served with these encodings. Known bodies smaller than 256 bytes default to identity
+/// when the client accepts it.
 public struct ResponseCompressionMiddleware: Middleware {
     private let configuration: ServerConfiguration.ResponseCompressionConfiguration
 
@@ -39,6 +41,12 @@ public struct ResponseCompressionMiddleware: Middleware {
     }
 
     public func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+        // Negotiate before a handler can make changes the client might retry after a 406.
+        let negotiation = Self.negotiate(request.headers[.acceptEncoding])
+        guard negotiation != .notAcceptable else {
+            return Response(status: .notAcceptable, headers: [.vary: "Accept-Encoding"])
+        }
+
         var response = try await next.respond(to: request)
         let policy = self.configuration
         guard response.status.kind != .informational,
@@ -59,18 +67,24 @@ public struct ResponseCompressionMiddleware: Middleware {
         // Range responses share the cache key, but their offsets describe the original bytes.
         guard response.status != .partialContent, response.headers[.contentRange] == nil else { return response }
 
-        let coding: HTTPBodyCodec.Coding
-        switch Self.negotiate(request.headers[.acceptEncoding]) {
-        case .compress(let selected): coding = selected
-        case .identity: return response
-        case .notAcceptable:
-            // This middleware can wrap ErrorMiddleware, so return the response rather than throw.
-            // Do not retain representation headers (such as ETag) from the rejected response.
-            return Response(status: .notAcceptable, headers: [.vary: response.headers[.vary] ?? "Accept-Encoding"])
-        }
-        // A strong validator for the identity bytes cannot be a strong validator for encoded bytes.
+        guard case .compress(let coding, let allowsIdentity) = negotiation else { return response }
+        // For a 304 the length describes the corresponding 200, not its empty body.
+        let length = response.status == .notModified ? response.headers[.contentLength].flatMap(Int.init) : response.body.count
+        if allowsIdentity, let length, length < policy.minimumBodySize { return response }
+
+        // The encoded bytes have different offsets and cannot share a strong validator.
+        response.headers[.acceptRanges] = nil
         if let etag = response.headers[.eTag] {
-            response.headers[.eTag] = HTTPFields.weakETag(etag)
+            let weak = HTTPFields.weakETag(etag)
+            response.headers[.eTag] = weak
+            // An exact comparison in the handler misses the weak tag issued by this middleware.
+            // Only revalidate reads, leaving write preconditions to the handler.
+            if response.status == .ok, request.method == .get || request.method == .head,
+                request.headers[.ifNoneMatch] == weak
+            {
+                response.status = .notModified
+                response.body = .empty
+            }
         }
         // A 304 carries the selected validator and Vary, but has no content to encode.
         if response.status == .notModified {
@@ -86,8 +100,8 @@ public struct ResponseCompressionMiddleware: Middleware {
         }
 
         let original = response.body
-        let capacity = policy.initialByteBufferCapacity
         if case .stream(let stream) = original.storage, stream.state.collected == nil {
+            let capacity = policy.initialByteBufferCapacity
             response.body = .init(stream: { writer in
                 let codec = try HTTPBodyCodec(coding: coding, compressing: true, capacity: capacity)
                 let compressor = CompressingBodyWriter(codec: codec, downstream: writer, flushOnWrite: policy.flushOnWrite)
@@ -99,6 +113,7 @@ public struct ResponseCompressionMiddleware: Middleware {
                 try await compressor.finish()
             })
         } else {
+            let capacity = min(original.count ?? policy.initialByteBufferCapacity, policy.initialByteBufferCapacity)
             let codec = try HTTPBodyCodec(coding: coding, compressing: true, capacity: capacity)
             var compressed = Data()
             try await original.withStreamingBytes { bytes in
@@ -115,7 +130,7 @@ public struct ResponseCompressionMiddleware: Middleware {
     }
 
     enum NegotiationResult: Equatable, Sendable {
-        case compress(HTTPBodyCodec.Coding)
+        case compress(HTTPBodyCodec.Coding, allowsIdentity: Bool = true)
         case identity
         case notAcceptable
     }
@@ -143,10 +158,10 @@ public struct ResponseCompressionMiddleware: Middleware {
         let gzip = weights["gzip"] ?? weights["*"] ?? 0
         let deflate = weights["deflate"] ?? weights["*"] ?? 0
         let best = max(gzip, deflate)
-        if best > 0, best >= (weights["identity"] ?? 0) {
-            return .compress(gzip >= deflate ? .gzip : .deflate)
-        }
         let acceptsIdentity = weights["identity"].map { $0 > 0 } ?? (weights["*"] != 0)
+        if best > 0, best >= (weights["identity"] ?? 0) {
+            return .compress(gzip >= deflate ? .gzip : .deflate, allowsIdentity: acceptsIdentity)
+        }
         return acceptsIdentity ? .identity : .notAcceptable
     }
 

@@ -82,13 +82,21 @@ struct HTTPCompressionTests {
     // validates the bytes produced by Vapor; a second client checks the actual representation.
     @Test("Response compression over HTTP/1 and HTTP/2", arguments: [false, true], [false, true])
     func responseCompression(http2: Bool, enabled: Bool) async throws {
-        try await self.withServer(http2: http2, compressResponses: enabled) { app in
-            app.serverConfiguration.responseCompression = .init(mediaTypes: .excluding(.incompressible))
-            app.get("body") { _ in Self.payload }
-        } test: { client in
-            for encoding in ["gzip", "deflate", "identity"] {
-                let response = try await client.get("/body") { $0.headers[.acceptEncoding] = encoding }
-                try #expect(await response.body.requireString() == Self.payload)
+        for decode in [false, true] {
+            try await self.withServer(http2: http2, compressResponses: enabled, decodeResponses: decode) { app in
+                app.get("body") { _ in Self.payload }
+            } test: { client in
+                for encoding in ["gzip", "deflate", "identity"] {
+                    let response = try await client.get("/body") { $0.headers[.acceptEncoding] = encoding }
+                    let encoded = enabled && !decode && encoding != "identity"
+                    #expect(response.headers[.contentEncoding] == (encoded ? encoding : nil))
+                    if encoded {
+                        let bytes = try #require(try await response.body.data())
+                        #expect(!bytes.isEmpty && bytes.count < Self.payload.utf8.count)
+                    } else {
+                        try #expect(await response.body.requireString() == Self.payload)
+                    }
+                }
             }
         }
     }
@@ -232,19 +240,77 @@ struct HTTPCompressionTests {
         }
     }
 
-    @Test("Route collection limit applies to decompressed bytes")
-    func routeLimit() async throws {
-        try await self.withServer { app in
-            app.serverConfiguration.requestDecompression = .init(limit: .none)
-            app.on(.post, "body", maxBodySize: "1kb") { request async throws in
-                try await request.body.string() ?? ""
+    enum BodyLimitCase: CaseIterable {
+        case declaredLength
+        case collectedBytes
+        case decompressionRatio
+    }
+
+    @Test("Body limit errors reach the client over HTTP/1 and HTTP/2", arguments: [false, true], BodyLimitCase.allCases)
+    func bodyLimitResponses(http2: Bool, limit: BodyLimitCase) async throws {
+        try await self.withServer(http2: http2) { app in
+            // A compressed request loses its declared length on decoding. Isolate the collection
+            // and expansion checks so one cannot accidentally satisfy the other's assertion.
+            if limit == .collectedBytes {
+                app.serverConfiguration.requestDecompression = .init(limit: .none)
+            }
+            app.on(.post, "limit", maxBodySize: limit == .decompressionRatio ? "8kb" : "1kb") { request async throws in
+                _ = try await request.body.collect()
+                return HTTPResponse.Status.ok
             }
         } test: { client in
-            let response = try await client.post("/body") {
-                $0.headers[.contentEncoding] = "gzip"
-                $0.body = .init(data: Self.gzip)
+            let response = try await client.post("/limit") {
+                if limit == .declaredLength {
+                    $0.body = .init(data: Data(repeating: 1, count: 2048))
+                } else {
+                    $0.headers[.contentEncoding] = "gzip"
+                    $0.body = .init(data: Self.gzip)
+                }
             }
             #expect(response.status == .contentTooLarge)
+            #expect(response.headers[.connection] == (http2 ? nil : "close"))
+            _ = try await response.body.data()
+        }
+    }
+
+    @Test("A highly compressible prefix can be followed by incompressible bytes", arguments: [false, true])
+    func mixedRatio(streamed: Bool) async throws {
+        // 256 KiB of zeros followed by 256 KiB of deterministic pseudo-random data.
+        var payload = Data(count: 256 * 1024)
+        var seed: UInt32 = 42
+        for _ in 0..<(256 * 1024) {
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            payload.append(UInt8(truncatingIfNeeded: seed >> 24))
+        }
+        let codec = try HTTPBodyCodec(coding: .gzip, compressing: true)
+        var data = Data()
+        while !codec.complete {
+            let step = try codec.process(payload.span.extracting(codec.totalInput...), flush: .finish)
+            data.append(step.output)
+        }
+        let compressed = data
+        #expect(compressed.count > payload.count / 3)
+        try await self.withServer { app in
+            app.on(.post, "mixed", maxBodySize: "1mb") { request async throws in
+                let body = try await request.body.collect()
+                return Response(body: .init(data: body ?? Data()))
+            }
+        } test: { client in
+            let response = try await client.post("/mixed") {
+                $0.headers[.contentEncoding] = "gzip"
+                $0.headers[.acceptEncoding] = "identity"
+                if streamed {
+                    $0.body = .init(stream: { writer in
+                        for start in stride(from: 0, to: compressed.count, by: 2048) {
+                            try await writer.write(compressed.span.extracting(start..<min(start + 2048, compressed.count)))
+                        }
+                    })
+                } else {
+                    $0.body = .init(data: compressed)
+                }
+            }
+            try #require(response.status == .ok)
+            try #expect(await response.body.data() == payload)
         }
     }
 
@@ -293,6 +359,7 @@ struct HTTPCompressionTests {
     @Test("Compressed files revalidate with the ETag sent to the client", arguments: [false, true])
     func revalidateFile(advanced: Bool) async throws {
         try await self.withServer(decodeResponses: false) { app in
+            app.serverConfiguration.responseCompression.minimumBodySize = 0
             let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Utilities")
             app.middleware.use(app.makeFileMiddleware(publicDirectory: directory.path, advancedETagComparison: advanced))
         } test: { client in
@@ -300,6 +367,7 @@ struct HTTPCompressionTests {
                 let first = try await client.get("/foo.txt", headers: [.acceptEncoding: encoding])
                 #expect(first.status == .ok)
                 #expect(first.headers[.contentEncoding] == (encoding == "gzip" ? "gzip" : nil))
+                #expect(first.headers[.acceptRanges] == (encoding == "gzip" ? nil : "bytes"))
                 let tag = try #require(first.headers[.eTag])
                 if encoding == "gzip" {
                     #expect(tag.hasPrefix("W/\"") && tag.hasSuffix("\""))
@@ -317,10 +385,69 @@ struct HTTPCompressionTests {
         }
     }
 
+    @Test("Reject unacceptable encodings before a POST handler can run")
+    func rejectBeforeHandler() async throws {
+        let request = Request(method: .post, headers: [.acceptEncoding: "br, identity;q=0"])
+        let response = try await ResponseCompressionMiddleware().respond(
+            to: request,
+            chainingTo: BasicResponder { _ in
+                Issue.record("The rejected request reached the handler")
+                return Response(status: .created)
+            })
+        #expect(response.status == .notAcceptable)
+        #expect(response.headers[.vary] == "Accept-Encoding")
+    }
+
+    @Test("Small responses prefer identity only when it is acceptable")
+    func minimumSize() async throws {
+        let middleware = ResponseCompressionMiddleware()
+        for (size, encoding, expected) in [
+            (2, "gzip", nil), (255, "gzip", nil), (256, "gzip", "gzip"),
+            (2, "gzip, identity;q=0", "gzip"), (2, "deflate, *;q=0", "deflate"),
+        ] as [(Int, String, String?)] {
+            let response = try await middleware.respond(
+                to: Request(headers: [.acceptEncoding: encoding]),
+                chainingTo: BasicResponder { _ in
+                    let json = "{}" + String(repeating: " ", count: size - 2)
+                    return Response(headers: [.contentType: "application/json"], body: .init(string: json))
+                })
+            #expect(response.headers[.contentEncoding] == expected)
+            #expect(response.headers[.vary] == "Accept-Encoding")
+            if expected == nil { #expect(response.body.count == size) }
+        }
+    }
+
+    @Test("A weak validator from compression revalidates a handler's strong tag only on reads")
+    func revalidateStrongTag() async throws {
+        let middleware = ResponseCompressionMiddleware()
+        let handler = BasicResponder { request in
+            let tag = "\"original\""
+            let headers: HTTPFields = [.eTag: tag, .contentType: "text/plain"]
+            if request.headers[.ifNoneMatch] == tag {
+                return Response(status: .notModified, headers: headers)
+            }
+            return Response(headers: headers, body: .init(string: Self.payload))
+        }
+        let first = try await middleware.respond(to: Request(headers: [.acceptEncoding: "gzip"]), chainingTo: handler)
+        let weak = try #require(first.headers[.eTag])
+        #expect(weak == "W/\"original\"")
+        for method in [HTTPRequest.Method.get, .head, .post] {
+            let request = Request(method: method, headers: [.acceptEncoding: "gzip", .ifNoneMatch: weak])
+            let response = try await middleware.respond(to: request, chainingTo: handler)
+            #expect(response.status == (method == .post ? .ok : .notModified))
+            #expect(response.headers[.eTag] == weak)
+            if method != .post {
+                #expect(response.headers[.contentLength] == nil)
+                #expect(response.body.count == 0)
+            }
+        }
+    }
+
     @Test("Response metadata and bodies excluded from compression")
     func responseMetadata() async throws {
         try await self.withServer { app in
             app.serverConfiguration.responseCompression = .init(mediaTypes: .excluding(.incompressible))
+            app.serverConfiguration.responseCompression.minimumBodySize = 0
             app.get("metadata") { _ in
                 Response(headers: [.vary: "Origin", .eTag: "\"identity\""], body: .init(string: Self.payload))
             }
@@ -371,7 +498,7 @@ struct HTTPCompressionTests {
                         stream: { writer in
                             try await writer.write("partial")
                             if !wrongLength { throw Abort(.internalServerError) }
-                        }, count: wrongLength ? 100 : nil))
+                        }, count: wrongLength ? 1024 : nil))
             }
         } test: { client in
             await #expect(throws: (any Error).self) {
@@ -424,7 +551,7 @@ struct HTTPCompressionTests {
                 }
                 #expect(response.status == status)
                 #expect(response.headers[.contentEncoding] == encoding)
-                #expect(response.headers[.vary] == "Origin, Accept-Encoding")
+                #expect(response.headers[.vary] == (status == .notAcceptable ? "Accept-Encoding" : "Origin, Accept-Encoding"))
                 let body = try await response.body.data()
                 if status == .notAcceptable {
                     #expect(body?.isEmpty != false)

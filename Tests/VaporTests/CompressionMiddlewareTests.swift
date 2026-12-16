@@ -39,7 +39,7 @@ struct CompressionMiddlewareTests {
         let (decompressRequests, compressResponses) = directions
         try await withApp { app in
             app.serverConfiguration.requestDecompression = .init(limit: .size(Self.plaintext.count))
-            app.serverConfiguration.responseCompression = .init(mediaTypes: .excluding(.none))
+            app.serverConfiguration.responseCompression = .init(mediaTypes: .excluding(.none), minimumBodySize: 0)
             if compressResponses {
                 app.middleware.use(app.makeResponseCompressionMiddleware(), at: .beginning)
             }
@@ -84,19 +84,20 @@ struct CompressionMiddlewareTests {
                 }
                 #expect(response.status == .ok)
                 #expect(response.headers[Self.receivedBody] == Self.plaintext.base64EncodedString())
-                #expect(response.headers[.contentEncoding] == "gzip")
+                #expect(response.headers[.contentEncoding] == nil)
+                try #expect(await response.body.data() == Self.plaintext)
 
                 // This fixture expands by more than the default 25:1 limit.
                 let large = Data(
                     base64Encoded: "H4sIAAAAAAAC/+3JsREAIAgAsVWwdxD2EDo8PChc3yUsP23UI3LKyn3Ku93kZoUNUYIgCIIgCIIgiL/xAAxnObaADAAA")!
                 let rejected = try await client.post("/echo") {
                     $0.headers[.contentEncoding] = "gzip"
-                    $0.headers[.acceptEncoding] = "gzip"
+                    $0.headers[.acceptEncoding] = "gzip, identity;q=0"
                     $0.body = .init(data: large)
                 }
                 #expect(rejected.status == .contentTooLarge)
                 #expect(rejected.headers[.contentEncoding] == "gzip")
-                let missing = try await client.get("/missing") { $0.headers[.acceptEncoding] = "gzip" }
+                let missing = try await client.get("/missing") { $0.headers[.acceptEncoding] = "gzip, identity;q=0" }
                 #expect(missing.status == .notFound)
                 #expect(missing.headers[.contentEncoding] == "gzip")
             }
@@ -106,6 +107,7 @@ struct CompressionMiddlewareTests {
     @Test("Middleware can be scoped to a route group", arguments: [false, true])
     func routeGroup(live: Bool) async throws {
         try await withApp { app in
+            app.serverConfiguration.responseCompression.minimumBodySize = 0
             let group = app.grouped(app.makeResponseCompressionMiddleware(), app.makeRequestDecompressionMiddleware())
             group.post("scoped", use: Self.echo)
             app.post("plain", use: Self.echo)
@@ -127,12 +129,14 @@ struct CompressionMiddlewareTests {
     @Test("Route groups can use different compression policies and leave routes uncompressed", arguments: [false, true])
     func routeGroupPolicies(live: Bool) async throws {
         try await withApp { app in
+            app.serverConfiguration.responseCompression.minimumBodySize = 0
             let compressed = app.grouped(app.makeResponseCompressionMiddleware())
             compressed.get("compressed") { _ in String(decoding: Self.plaintext, as: UTF8.self) }
             compressed.get("default-image") { _ in
                 Response(headers: [.contentType: "image/png"], body: .init(data: Self.plaintext))
             }
-            let allTypes = app.grouped(ResponseCompressionMiddleware(configuration: .init(mediaTypes: .excluding(.none))))
+            let allTypes = app.grouped(
+                ResponseCompressionMiddleware(configuration: .init(mediaTypes: .excluding(.none), minimumBodySize: 0)))
             allTypes.get("compressed-image") { _ in
                 Response(headers: [.contentType: "image/png"], body: .init(data: Self.plaintext))
             }

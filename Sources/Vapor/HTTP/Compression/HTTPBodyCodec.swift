@@ -95,12 +95,15 @@ import Foundation
     }
 }
 
-/// Pull-based decoding: holds one compressed transport chunk and emits one bounded decoded chunk.
+/// Pull-based decoding with bounded output and limited read-ahead for uneven expansion.
 /// Owned by a single read at a time through RequestBodyStream's checkout/stow protocol.
 final class HTTPBodyDecompressor {
     private let source: RequestBodyStream
     private let codec: HTTPBodyCodec
     private let limit: ServerConfiguration.RequestDecompressionConfiguration.DecompressionLimit
+    // Bound the compressed input queued behind a highly compressible prefix. At the default
+    // ratio, 64 KiB of read-ahead can cover up to 1.56 MiB of decoded data.
+    private static let maxReadAhead = 64 * 1024
     private var remainingInput = Data()
     private var received = 0
     private var produced = 0
@@ -142,8 +145,20 @@ final class HTTPBodyDecompressor {
                 }
             }
             self.produced += output.count
-            guard !self.limit.exceeded(compressed: self.received, decompressed: self.produced) else {
-                throw Abort(.contentTooLarge, headers: .connectionClose, reason: "Request decompression limit exceeded")
+            // A socket read can end in the middle of a highly compressible region. Before
+            // rejecting it, read just enough real input to cover this output, without inflating
+            // further or trusting Content-Length. Never read ahead for an absolute size limit.
+            while self.limit.exceeded(compressed: self.received, decompressed: self.produced) {
+                guard case .ratio = self.limit.storage, !self.codec.complete, !self.sourceEnded,
+                    self.remainingInput.count < Self.maxReadAhead
+                else {
+                    throw Abort(.contentTooLarge, headers: .connectionClose, reason: "Request decompression limit exceeded")
+                }
+                try await self.source.read { bytes, ended in
+                    self.sourceEnded = ended
+                    self.received += bytes.count
+                    bytes.withUnsafeBufferPointer { unsafe self.remainingInput.append(contentsOf: $0) }
+                }
             }
             self.pendingOutput = output.count == self.codec.capacity && !self.codec.complete
             if !output.isEmpty { return output }

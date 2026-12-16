@@ -77,6 +77,11 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
             // Framing belongs to the transport. NIO adds chunked encoding for HTTP/1.1
             // streams; forwarding this header into HTTP/2 would make the response invalid.
             httpResponse.headerFields[.transferEncoding] = nil
+            // An early 413 closes an HTTP/1 connection with unread bytes. HTTP/2 and HTTP/3
+            // handle the individual stream and forbid the Connection field.
+            if httpVersion.major >= 2 {
+                httpResponse.headerFields[.connection] = nil
+            }
 
             // 4. Send the response head and body
             guard let sender = responseSender.take() else {

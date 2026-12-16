@@ -30,7 +30,9 @@ extension ServerConfiguration {
                 return Self(storage: .size(bytes))
             }
 
-            /// Maximum expansion relative to compressed bytes received so far.
+            /// Maximum expansion relative to compressed bytes received. For uneven compression,
+            /// the decoder can read ahead until it has queued 64 KiB or reached the end of the body.
+            /// A prefix that still exceeds the ratio at that point is rejected.
             public static func ratio(_ ratio: Int) -> Self {
                 precondition(ratio > 0, "Decompression ratio must be positive")
                 return Self(storage: .ratio(ratio))

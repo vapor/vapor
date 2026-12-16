@@ -3,10 +3,14 @@ extension ServerConfiguration {
     /// Settings applied by ``ResponseCompressionMiddleware``.
     public struct ResponseCompressionConfiguration: Sendable {
         /// The default output buffer capacity used by the compressor.
-        public static let defaultInitialByteBufferCapacity = 1024
+        public static let defaultInitialByteBufferCapacity = 16_384
 
         /// The response content types eligible for compression. Defaults to known compressible types.
         public var mediaTypes: MediaTypePolicy
+
+        /// Skip compression below this many bytes when the length is known and identity is acceptable.
+        /// Unknown-length streams are compressed without buffering to measure their size.
+        public var minimumBodySize: Int
 
         /// The output buffer capacity used by the compressor, bounded internally between 64 bytes and 64 KiB.
         public var initialByteBufferCapacity: Int
@@ -21,14 +25,17 @@ extension ServerConfiguration {
         /// Configures response compression. Register ``ResponseCompressionMiddleware`` to apply it.
         /// - Parameters:
         ///   - mediaTypes: Eligible content types. Defaults to known compressible types.
-        ///   - initialByteBufferCapacity: Output buffer capacity. Defaults to 1024 bytes.
+        ///   - minimumBodySize: Minimum known body length in bytes. Defaults to 256. Set to zero to allow any size.
+        ///   - initialByteBufferCapacity: Output buffer capacity. Defaults to 16 KiB.
         ///   - flushOnWrite: Flush the compressor after each streamed write. Defaults to `true`.
         public init(
             mediaTypes: MediaTypePolicy = .only(.compressible),
+            minimumBodySize: Int = 256,
             initialByteBufferCapacity: Int = defaultInitialByteBufferCapacity,
             flushOnWrite: Bool = true
         ) {
             self.mediaTypes = mediaTypes
+            self.minimumBodySize = minimumBodySize
             self.initialByteBufferCapacity = initialByteBufferCapacity
             self.flushOnWrite = flushOnWrite
         }
