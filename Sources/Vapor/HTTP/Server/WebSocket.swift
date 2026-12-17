@@ -188,14 +188,20 @@ public enum WebSocket {
         /// are queued. Transport buffers and messages already delivered to the application are separate.
         public var maxInboundBufferSize: Int
 
-        /// Abort after this long without a nonempty read or a completed frame write, including while
-        /// the application is busy or the inbox is full. Unread network traffic does not reset the timer.
-        /// Set a positive duration to enable this deadline. By default it is disabled.
-        public var idleTimeout: Duration?
+        /// Maximum gap between nonempty reads. Outbound traffic never resets this clock.
+        /// Disabled by default. A full inbox can prevent reads and trigger this deadline.
+        public var readIdleTimeout: Duration?
+
+        /// Send an automatic Ping at this interval, with at most one outstanding. Disabled by default.
+        public var pingInterval: Duration?
+
+        /// Maximum time from starting an automatic Ping until its matching Pong is decoded.
+        /// Only used with pingInterval. A congested transport or a full inbox can expire this timer.
+        public var pongTimeout: Duration = .seconds(10)
 
         /// Abort when a single transport write takes longer than this, even if reads are progressing.
         /// This bounds backpressure, not delivery to the peer. Disabled by default. Once a Close is
-        /// queued, `closeTimeout` takes over from both active deadlines.
+        /// queued, `closeTimeout` takes over from active deadlines.
         public var writeTimeout: Duration?
 
         /// Maximum queued outbound bytes, including frame headers. Defaults to 4 MiB.

@@ -216,20 +216,50 @@ struct WebSocketTests {
         }
     }
 
-    @Test("WebSocket activity renews the idle deadline while a completed write expires harmlessly", .timeLimit(.minutes(1)))
+    @Test("Only the Pong matching the current automatic Ping renews the heartbeat", .timeLimit(.minutes(1)))
+    func heartbeat() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            var config = WebSocket.Configuration()
+            config.pingInterval = .milliseconds(150)
+            config.pongTimeout = .seconds(1)
+            app.webSocket("heartbeat", configuration: config) { _, input, _ in
+                try await input.forEachMessage { _ in }
+            }
+            try await withRunningServer(app) { port in
+                try await TestWebSocketClient.withWebSocket(port: port, path: "/heartbeat") { peer in
+                    guard case .ping(let first) = try await peer.next() else {
+                        Issue.record("Expected an automatic Ping")
+                        return
+                    }
+                    try await peer.send(.pong, first)
+                    guard case .ping(let second) = try await peer.next() else {
+                        Issue.record("The matching Pong should allow another Ping")
+                        return
+                    }
+                    #expect(first != second)
+                    try await peer.send(.pong, first)
+                    try await peer.send(text: "unrelated traffic")
+                    let end = try await peer.next()
+                    #expect(end == nil)
+                }
+            }
+        }
+    }
+
+    @Test("Inbound WebSocket traffic renews the read deadline while a completed write expires harmlessly", .timeLimit(.minutes(1)))
     func activeDeadlines() async throws {
         try await withApp(configReader: testConfigReader) { app in
             var config = WebSocket.Configuration()
             // Leave headroom for connection setup and scheduling alongside the full TLS suite.
             // Each pause exceeds the write timeout and all six echoes span more than one idle budget.
-            config.idleTimeout = .seconds(2)
+            config.readIdleTimeout = .seconds(2)
             config.writeTimeout = .milliseconds(300)
             app.webSocket("idle", configuration: config) { _, input, output in
                 try await input.forEachMessage { message in try await output.send(message) }
             }
             try await withRunningServer(app) { port in
                 try await TestWebSocketClient.withWebSocket(port: port, path: "/idle") { socket in
-                    // The exchange lasts longer than either deadline. Each completed echo extends its life.
+                    // The exchange lasts longer than either deadline. Each client message renews the read deadline.
                     for index in 0..<6 {
                         try await socket.send(text: String(index))
                         let echo = try await socket.next()
