@@ -85,7 +85,9 @@ public enum WebSocket {
             self.inbound = inbound
         }
 
-        /// Process messages in order. Returns the peer's Close frame after the last message.
+        /// Process messages in order. The reader answers Ping between callbacks while the
+        /// inbox has space. On a terminal frame it allows up to 250 ms (capped by closeTimeout)
+        /// for replies to earlier messages. Returns the peer's Close frame after the last message.
         @discardableResult
         public consuming func forEachMessage(
             _ body: (Message) async throws -> Void
@@ -180,11 +182,11 @@ public enum WebSocket {
         /// The largest message accepted from the client, in bytes.
         public var maxMessageSize: Int
 
-        /// Maximum decoded payload bytes prefetched with `readAhead`. Defaults to 4 MiB.
+        /// Maximum queued payload bytes. Defaults to the larger of 4 MiB and one maximum message.
         /// The reader reserves room for one maximum-size message before decoding the next one.
-        /// With read-ahead enabled this must be at least `maxMessageSize`. At most eight messages
+        /// This must be at least `maxMessageSize`. At most eight messages
         /// are queued. Transport buffers and messages already delivered to the application are separate.
-        public var maxInboundBufferSize = 4 << 20
+        public var maxInboundBufferSize: Int
 
         /// Abort after this long without a nonempty read or a completed frame write, including while
         /// the application is busy or the inbox is full. Unread network traffic does not reset the timer.
@@ -199,16 +201,6 @@ public enum WebSocket {
         /// Maximum queued outbound bytes, including frame headers. Defaults to 4 MiB.
         /// Allow at least 127 bytes for a full Pong frame. Close has its own reserved space.
         public var maxOutboundBufferSize: Int
-
-        /// Process incoming frames while the route is busy. Defaults to `false`.
-        ///
-        /// By default, awaiting each reply in `forEachMessage` preserves request/reply order.
-        /// Between reads, Ping and Close wait until the route reads again or starts closing.
-        ///
-        /// Set `configuration.readAhead = true` for send-only routes or to handle control frames between
-        /// reads. The reader can queue up to eight messages before it pauses. A peer Close or protocol
-        /// error can then prevent a reply to an earlier message.
-        public var readAhead = false
 
         #if Compression
         /// Negotiate permessage-deflate with independent messages. Off by default.
@@ -227,6 +219,7 @@ public enum WebSocket {
             closeTimeout: Duration = .seconds(5)
         ) {
             self.maxMessageSize = maxMessageSize
+            self.maxInboundBufferSize = max(4 << 20, maxMessageSize)
             self.maxOutboundBufferSize = maxOutboundBufferSize
             self.closeTimeout = closeTimeout
         }

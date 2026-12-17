@@ -66,7 +66,6 @@ extension Request {
             maxOutboundBufferSize: configuration.maxOutboundBufferSize,
             closeTimeout: configuration.closeTimeout
         )
-        settings.readAhead = configuration.readAhead
         settings.maxInboundBufferSize = configuration.maxInboundBufferSize
         settings.idleTimeout = configuration.idleTimeout
         settings.writeTimeout = configuration.writeTimeout

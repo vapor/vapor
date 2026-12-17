@@ -145,12 +145,10 @@ struct WebSocketTests {
 
     // MARK: Closing
 
-    @Test("Returning from the route closes the WebSocket normally", .timeLimit(.minutes(1)), arguments: [true, false])
-    func testReturningClosesTheWebSocket(readAhead: Bool) async throws {
+    @Test("Returning from the route closes the WebSocket normally", .timeLimit(.minutes(1)))
+    func testReturningClosesTheWebSocket() async throws {
         try await withApp(configReader: testConfigReader) { app in
-            var config = WebSocket.Configuration()
-            config.readAhead = readAhead
-            app.webSocket("once", configuration: config) { _, _, output in
+            app.webSocket("once") { _, _, output in
                 try await output.send("only message")
             }
 
@@ -655,12 +653,11 @@ struct WebSocketTests {
         }
     }
 
-    @Test("Read-ahead lets a send-only route handle a Ping larger than its data limit", .timeLimit(.minutes(1)))
+    @Test("A send-only route handles Ping and peer Close by default", .timeLimit(.minutes(1)))
     func idleControlFrame() async throws {
         try await withApp(configReader: testConfigReader) { app in
             let (hold, release) = AsyncStream<Void>.makeStream()
-            var config = WebSocket.Configuration(maxMessageSize: 1)
-            config.readAhead = true
+            let config = WebSocket.Configuration(maxMessageSize: 1)
             app.webSocket("idle", configuration: config) { _, _, _ in
                 for await _ in hold {}
             }
@@ -671,6 +668,8 @@ struct WebSocketTests {
                     let reply = try await socket.next()
                     #expect(reply == .pong([1, 2]))
                     try await socket.close()
+                    let close = try await socket.next()
+                    #expect(close == .close(code: 1000))
                 }
             }
         }
@@ -835,9 +834,7 @@ struct WebSocketTests {
         try await withApp(configReader: testConfigReader) { app in
             let (hold, release) = AsyncStream<Void>.makeStream()
             let (counts, counted) = AsyncStream<Int>.makeStream()
-            var config = WebSocket.Configuration()
-            config.readAhead = true
-            app.webSocket("idle", configuration: config) { _, input, _ in
+            app.webSocket("idle") { _, input, _ in
                 for await _ in hold { break }
                 var count = 0
                 try await input.forEachMessage { _ in count += 1 }
