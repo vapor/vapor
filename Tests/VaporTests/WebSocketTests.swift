@@ -622,6 +622,7 @@ struct WebSocketTests {
                 let key = "dGhlIHNhbXBsZSBub25jZQ=="
                 for (request, status) in [
                     (Self.rawHandshake(path: "/deny"), "403"),
+                    (offer.replacingOccurrences(of: "Version: 13", with: "Version: 12"), "426"),
                     (offer.replacingOccurrences(of: key, with: "abc"), "426"),
                     (offer.replacingOccurrences(of: "HTTP/1.1", with: "HTTP/1.0"), "426"),
                     (offer.replacingOccurrences(of: key, with: "\(key)\r\nSec-WebSocket-Key: \(key)"), "426"),
@@ -632,6 +633,9 @@ struct WebSocketTests {
                         try await connection.send(request)
                         let result = String(decoding: try await connection.readToEnd(), as: UTF8.self).lowercased()
                         #expect(result.hasPrefix("http/1.1 \(status)") || result.hasPrefix("http/1.0 \(status)"))
+                        if request.contains("Version: 12") {
+                            #expect(result.contains("sec-websocket-version: 13\r\n"))
+                        }
                         #expect(result.contains("connection: close"))
                         #expect(!result.contains("sec-websocket-accept:"))
                     }

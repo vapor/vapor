@@ -650,13 +650,16 @@ struct ServerTLSTests {
             }
             try await withRunningServer(app) { port in
                 let ca = try #require(Bundle.module.url(forResource: "http3-cacert", withExtension: "pem")).path()
-                for (path, status) in [("/hello", 404), ("/ordinary", 404), ("/deny", 403), ("/ws", 200)] {
+                for (path, version, status) in [
+                    ("/hello", "13", 404), ("/ordinary", "13", 404), ("/deny", "13", 403),
+                    ("/ws", "12", 400), ("/ws", "13", 200),
+                ] {
                     try await withTestHTTP3Client(
                         ipAddress: "127.0.0.1", port: port, trustRootsPEMPath: ca, requireExtendedConnect: true
                     ) { inbound, outbound in
                         var request = HTTPTypes.HTTPRequest(method: .connect, scheme: "https", authority: "localhost", path: path)
                         request.extendedConnectProtocol = "websocket"
-                        request.headerFields[.secWebSocketVersion] = "13"
+                        request.headerFields[.secWebSocketVersion] = version
                         try await outbound.write(.head(request))
                         var response = inbound.makeAsyncIterator()
                         guard case .head(let head) = try await response.next() else {
@@ -664,6 +667,7 @@ struct ServerTLSTests {
                             return
                         }
                         try #require(head.status.code == status)
+                        #expect(head.headerFields[.secWebSocketVersion] == (version == "12" ? "13" : nil))
                         #expect(head.headerFields[.connection] == nil)
                         #expect(head.headerFields[.upgrade] == nil)
                         guard status == 200 else { return }

@@ -39,6 +39,10 @@ extension Request {
     ) throws -> Response {
         guard let identity = self.webSocketHandshake else {
             if self.version.major >= 2 {
+                if self.method == .connect, let version = self.headers[.secWebSocketVersion], version != "13" {
+                    // Extended CONNECT advertises the supported version without HTTP/1 connection headers.
+                    throw Abort(.badRequest, headers: [.secWebSocketVersion: "13"], reason: "Unsupported WebSocket version")
+                }
                 throw Abort(.badRequest, reason: "This endpoint requires a WebSocket Extended CONNECT")
             }
             throw Abort(
