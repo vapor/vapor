@@ -89,8 +89,8 @@ struct ServerTLSTests {
             )
             app.get("hello") { _ in "world" }
 
-            // Make sure only our cert is trusted
-            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: credentials.nioCertificate))) { client in
+            let options = LiveClientOptions(tls: .init(trustRoots: [credentials.certificate]))
+            try await app.testing(.running, options: .live(clientOptions: options)) { client in
                 #expect(client.baseURL?.scheme == "https")
                 let response = try await client.get("hello")
                 #expect(response.status == .ok)
@@ -109,7 +109,10 @@ struct ServerTLSTests {
             )
             app.get("hello") { _ in "world" }
 
-            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: credentials.nioCertificate))) { client in
+            // Explicit TLS options override the HTTP client's system roots.
+            let configuration = HTTPClient.Configuration(tlsConfiguration: .makeClientConfiguration())
+            let options = LiveClientOptions(tls: .init(trustRoots: [credentials.certificate]), configuration: configuration)
+            try await app.testing(.running, options: .live(clientOptions: options)) { client in
                 let response = try await client.get("hello")
                 #expect(response.status == .ok)
                 try #expect(await response.body.requireString() == "world")
@@ -130,19 +133,19 @@ struct ServerTLSTests {
             app.serverConfiguration.tlsConfiguration = .reloading(reloader)
             app.get("hello") { _ in "world" }
 
-            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: first.nioCertificate))) { client in
+            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: first.certificate))) { client in
                 try #expect(await client.get("hello").status == .ok)
 
                 reloader.update(certificate: second.nioCertificate, privateKey: second.nioPrivateKey)
 
-                try await client.withOptions(.tls(trustingOnly: second.nioCertificate)) { client in
+                try await client.withOptions(.tls(trustingOnly: second.certificate)) { client in
                     try #expect(await client.get("hello").status == .ok)
                 }
 
                 // A fresh client rather than `client`, which can still hold a connection
                 // handshaken with the first certificate and would succeed over it.
                 await #expect(throws: (any Error).self) {
-                    try await client.withOptions(.tls(trustingOnly: first.nioCertificate)) { client in
+                    try await client.withOptions(.tls(trustingOnly: first.certificate)) { client in
                         try await client.get("hello") { $0.timeout = .seconds(2) }
                     }
                 }
@@ -176,7 +179,7 @@ struct ServerTLSTests {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { try await reloader.run() }
 
-                try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: first.nioCertificate))) { client in
+                try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: first.certificate))) { client in
                     try #expect(await client.get("hello").status == .ok)
 
                     try second.certificatePEM.write(toFile: certificatePath, atomically: true, encoding: .utf8)
@@ -185,7 +188,7 @@ struct ServerTLSTests {
                     var rotated = false
                     for _ in 0..<50 {
                         do {
-                            try await client.withOptions(.tls(trustingOnly: second.nioCertificate)) { client in
+                            try await client.withOptions(.tls(trustingOnly: second.certificate)) { client in
                                 _ = try await client.get("hello") { $0.timeout = .milliseconds(500) }
                             }
                             rotated = true
@@ -228,7 +231,7 @@ struct ServerTLSTests {
             )
             app.get("hello") { _ in "world" }
 
-            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: credentials.nioCertificate))) { client in
+            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: credentials.certificate))) { client in
                 // Happy path first
                 let response = try await client.get("hello")
                 try #expect(await response.body.requireString() == "world")
@@ -262,7 +265,7 @@ struct ServerTLSTests {
             )
             app.get("hello") { _ in "world" }
 
-            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: credentials.nioCertificate))) { client in
+            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: credentials.certificate))) { client in
                 // Without setting the trust store this will fail. The deadline is generous
                 // because it isn't what's under test: a rejected handshake fails in milliseconds,
                 // and a tight deadline just races it, turning a TLS error into a timeout on a
@@ -718,8 +721,8 @@ struct ServerTLSTests {
                 return chain.leaf == identity.certificate ? "trusted" : "unexpected \(chain.leaf.subject)"
             }
 
-            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: server.nioCertificate, presenting: identity)))
-            { client in
+            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: server.certificate, presenting: identity))) {
+                client in
                 let response = try await client.get("whoami")
                 #expect(response.status == .ok)
                 let body = try await response.body.requireString()
@@ -749,18 +752,18 @@ struct ServerTLSTests {
             app.serverConfiguration.tlsConfiguration = tls
             app.get("hello") { _ in "world" }
 
-            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: server.nioCertificate, presenting: trusted))) {
+            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: server.certificate, presenting: trusted))) {
                 client in
                 // No assertion on the error's type. The server rejects the client after its own
                 // handshake has completed, so what the client sees depends on whether its request
                 // was already in flight when the alert arrived: a TLS error or a closed connection.
                 await #expect(throws: (any Error).self) {
-                    try await client.withOptions(.tls(trustingOnly: server.nioCertificate, presenting: impostor)) { client in
+                    try await client.withOptions(.tls(trustingOnly: server.certificate, presenting: impostor)) { client in
                         try await client.get("hello") { $0.timeout = .seconds(15) }
                     }
                 }
                 await #expect(throws: (any Error).self) {
-                    try await client.withOptions(.tls(trustingOnly: server.nioCertificate)) { client in
+                    try await client.withOptions(.tls(trustingOnly: server.certificate)) { client in
                         try await client.get("hello") { $0.timeout = .seconds(15) }
                     }
                 }
@@ -785,10 +788,10 @@ struct ServerTLSTests {
                 return chain.leaf == identity.certificate ? "trusted" : "unexpected \(chain.leaf.subject)"
             }
 
-            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: server.nioCertificate))) { anonymous in
+            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: server.certificate))) { anonymous in
                 try #expect(await anonymous.get("whoami").body.requireString() == "anonymous")
 
-                try await anonymous.withOptions(.tls(trustingOnly: server.nioCertificate, presenting: identity)) { identified in
+                try await anonymous.withOptions(.tls(trustingOnly: server.certificate, presenting: identity)) { identified in
                     let response = try await identified.get("whoami")
                     #expect(response.status == .ok)
                     let body = try await response.body.requireString()
@@ -822,7 +825,7 @@ struct ServerTLSTests {
                 return chain.leaf == expired.certificate ? "trusted" : "unexpected \(chain.leaf.subject)"
             }
 
-            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: server.nioCertificate, presenting: expired))) {
+            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: server.certificate, presenting: expired))) {
                 client in
                 try #expect(await client.get("whoami").body.requireString() == "trusted")
             }
@@ -841,8 +844,8 @@ struct ServerTLSTests {
             app.serverConfiguration.tlsConfiguration = tls
             app.get("hello") { _ in "world" }
 
-            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: server.nioCertificate, presenting: identity)))
-            { client -> Void in
+            try await app.testing(.running, options: .live(clientOptions: .tls(trustingOnly: server.certificate, presenting: identity))) {
+                client -> Void in
                 await #expect(throws: (any Error).self) {
                     try await client.get("hello") { $0.timeout = .seconds(15) }
                 }
@@ -858,6 +861,7 @@ private struct SelfSignedCredentials {
     let certificatePEM: String
     let privateKeyPEM: String
     let certificate: Certificate
+    let privateKey: Certificate.PrivateKey
     let nioCertificate: NIOSSLCertificate
     let nioPrivateKey: NIOSSLPrivateKey
 
@@ -887,6 +891,7 @@ private struct SelfSignedCredentials {
             certificatePEM: certificatePEM,
             privateKeyPEM: privateKeyPEM,
             certificate: certificate,
+            privateKey: key,
             nioCertificate: try NIOSSLCertificate(bytes: Array(certificatePEM.utf8), format: .pem),
             nioPrivateKey: try NIOSSLPrivateKey(bytes: Array(privateKeyPEM.utf8), format: .pem)
         )
@@ -903,6 +908,7 @@ private struct SelfSignedCredentials {
             certificatePEM: certificatePEM,
             privateKeyPEM: privateKeyPEM,
             certificate: try Certificate(pemEncoded: certificatePEM),
+            privateKey: try Certificate.PrivateKey(pemEncoded: privateKeyPEM),
             nioCertificate: try NIOSSLCertificate(bytes: Array(certificatePEM.utf8), format: .pem),
             nioPrivateKey: try NIOSSLPrivateKey(bytes: Array(privateKeyPEM.utf8), format: .pem)
         )
@@ -939,25 +945,19 @@ extension LiveClientOptions {
     /// A client that trusts `trustedCertificate` and nothing else, or the system roots when `nil`,
     /// and presents `identity` as its own certificate when given.
     fileprivate static func tls(
-        trustingOnly trustedCertificate: NIOSSLCertificate? = nil,
+        trustingOnly trustedCertificate: Certificate? = nil,
         presenting identity: SelfSignedCredentials? = nil
     ) -> Self {
-        var tlsConfiguration = TLSConfiguration.makeClientConfiguration()
-        if let trustedCertificate {
-            tlsConfiguration.trustRoots = .certificates([trustedCertificate])
-        }
-        if let identity {
-            tlsConfiguration.certificateChain = [.certificate(identity.nioCertificate)]
-            tlsConfiguration.privateKey = .privateKey(identity.nioPrivateKey)
-        }
+        let tls = TLSConfiguration(
+            trustRoots: trustedCertificate.map { [$0] },
+            identity: identity.map { .init(certificate: $0.certificate, privateKey: $0.privateKey) }
+        )
 
         var configuration = HTTPClient.Configuration()
-        configuration.tlsConfiguration = tlsConfiguration
-
         // Required because of https://github.com/swift-server/async-http-client/issues/919, otherwise AHC
         // will keep retrying then return a `deadlineExceeded` error instead of NIOSSLError one
         configuration.connectionPool.retryConnectionEstablishment = false
-        return .init(configuration: configuration)
+        return .init(tls: tls, configuration: configuration)
     }
 }
 

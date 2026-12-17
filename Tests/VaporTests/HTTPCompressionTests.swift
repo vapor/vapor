@@ -6,7 +6,6 @@ import HTTPTypes
 import AsyncHTTPClient
 import NIOCore
 import NIOHTTPCompression
-import NIOSSL
 import Foundation
 import Testing
 
@@ -35,9 +34,7 @@ struct HTTPCompressionTests {
                     certificateChainPath: credentials.certificatePath,
                     privateKeyPath: credentials.privateKeyPath)
                 app.serverConfiguration.httpVersions = [.http2(config: .defaults)]
-                var tls = NIOSSL.TLSConfiguration.makeClientConfiguration()
-                tls.trustRoots = .certificates([credentials.nioCertificate])
-                options.tls = tls
+                options.tls = .init(trustRoots: [credentials.certificate])
             }
             try configure(app)
             if compressResponses {

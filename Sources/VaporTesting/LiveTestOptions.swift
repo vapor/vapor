@@ -1,5 +1,4 @@
 public import AsyncHTTPClient
-public import NIOSSL
 
 /// How a ``Vapor/Application/Method/running`` test runs: where the server binds, and how the client
 /// that talks to it is set up.
@@ -46,11 +45,11 @@ public struct LiveClientOptions: Sendable {
     }
 
     /// The configuration for a dedicated `HTTPClient`, or `nil` when `HTTPClient.shared` will do.
-    var httpClientConfiguration: HTTPClient.Configuration? {
+    func makeHTTPClientConfiguration() throws -> HTTPClient.Configuration? {
         guard self.tls != nil || self.configuration != nil else { return nil }
         var configuration = self.configuration ?? .singletonConfiguration
         if let tls = self.tls {
-            configuration.tlsConfiguration = tls
+            configuration.tlsConfiguration = try tls.makeNIOSSLConfiguration()
         }
         return configuration
     }

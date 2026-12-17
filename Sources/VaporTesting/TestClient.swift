@@ -145,7 +145,7 @@ struct LiveTestClient: TestClient {
         options: LiveClientOptions,
         _ body: (LiveTestClient) async throws -> T
     ) async throws -> T {
-        guard let configuration = options.httpClientConfiguration else {
+        guard let configuration = try options.makeHTTPClientConfiguration() else {
             // The shared client is configured like a browser, which includes decoding gzip and deflate.
             let client = LiveTestClient(
                 app: app, address: address, options: options, http: .shared, decodesCompressedBodies: true)
