@@ -402,12 +402,10 @@ struct WebSocketTests {
         }
     }
 
-    @Test("Sequential reads preserve replies before a Close or protocol error", .timeLimit(.minutes(1)))
+    @Test("Default reads preserve replies before a Close or protocol error", .timeLimit(.minutes(1)))
     func orderedEcho() async throws {
         try await withApp(configReader: testConfigReader) { app in
-            var config = WebSocket.Configuration()
-            config.readAhead = false
-            app.webSocket("echo", configuration: config) { _, ws in
+            app.webSocket("echo") { _, ws in
                 for try await message in ws.messages { try await ws.send(message) }
             }
             try await withRunningServer(app) { port in
@@ -586,11 +584,13 @@ struct WebSocketTests {
         }
     }
 
-    @Test("A send-only route handles a Ping larger than its data limit", .timeLimit(.minutes(1)))
+    @Test("Read-ahead lets a send-only route handle a Ping larger than its data limit", .timeLimit(.minutes(1)))
     func idleControlFrame() async throws {
         try await withApp(configReader: testConfigReader) { app in
             let (hold, release) = AsyncStream<Void>.makeStream()
-            app.webSocket("idle", configuration: .init(maxMessageSize: 1)) { _, _ in
+            var config = WebSocket.Configuration(maxMessageSize: 1)
+            config.readAhead = true
+            app.webSocket("idle", configuration: config) { _, _ in
                 for await _ in hold {}
             }
             try await withRunningServer(app) { port in
@@ -751,7 +751,9 @@ struct WebSocketTests {
         try await withApp(configReader: testConfigReader) { app in
             let (hold, release) = AsyncStream<Void>.makeStream()
             let (counts, counted) = AsyncStream<Int>.makeStream()
-            app.webSocket("idle") { _, ws in
+            var config = WebSocket.Configuration()
+            config.readAhead = true
+            app.webSocket("idle", configuration: config) { _, ws in
                 for await _ in hold { break }
                 var count = 0
                 for try await _ in ws.messages { count += 1 }

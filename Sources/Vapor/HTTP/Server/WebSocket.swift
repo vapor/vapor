@@ -27,9 +27,9 @@ public struct WebSocket: Sendable {
     /// The messages the client sends.
     ///
     /// Iteration ends when the client closes the WebSocket, and throws if it breaks the protocol or disappears
-    /// without closing. There is one iterator. By default, a separate reader handles control frames
-    /// and queues up to eight messages. When the queue fills, the reader waits for room,
-    /// so control frames can also be delayed until the route catches up.
+    /// without closing. There is one iterator. By default, each call to `next()` requests one message.
+    /// Keep iterating after each reply so the reader can process Ping and Close. Enable
+    /// ``Configuration/readAhead`` to process incoming frames while the route is busy.
     public var messages: Messages {
         Messages(inbound: self.inbound)
     }
@@ -139,11 +139,15 @@ extension WebSocket {
         /// Allow at least 127 bytes for a full Pong frame. Close has its own reserved space.
         public var maxOutboundBufferSize: Int
 
-        /// Process incoming frames while the route is busy. Defaults to true.
-        /// For sequential request/reply protocols, set this to false and keep iterating
-        /// after each reply. Ping and Close will also wait until the route requests a
-        /// message or initiates its own close.
-        public var readAhead = true
+        /// Process incoming frames while the route is busy. Defaults to `false`.
+        ///
+        /// By default, awaiting each reply in a `for try await` loop preserves request/reply order.
+        /// Between reads, Ping and Close wait until the route reads again or starts closing.
+        ///
+        /// Set `configuration.readAhead = true` for send-only routes or to handle control frames between
+        /// reads. The reader can queue up to eight messages before it pauses. A peer Close or protocol
+        /// error can then prevent a reply to an earlier message.
+        public var readAhead = false
 
         #if Compression
         /// Negotiate permessage-deflate with independent messages. Off by default.
