@@ -717,20 +717,29 @@ struct WebSocketTests {
         }
     }
 
-    @Test("An idle consumer has bounded buffering", .timeLimit(.minutes(1)))
+    @Test("An idle consumer loses nothing the peer sent while it was busy", .timeLimit(.minutes(1)))
     func stalledReader() async throws {
         try await withApp(configReader: testConfigReader) { app in
             let (hold, release) = AsyncStream<Void>.makeStream()
-            app.webSocket("idle") { _, _ in
-                for await _ in hold {}
+            let (counts, counted) = AsyncStream<Int>.makeStream()
+            app.webSocket("idle") { _, ws in
+                for await _ in hold { break }
+                var count = 0
+                for try await _ in ws.messages { count += 1 }
+                counted.yield(count)
             }
             try await withRunningServer(app) { port in
                 defer { release.finish() }
                 try await TestWebSocketClient.withWebSocket(port: port, path: "/idle") { socket in
-                    for _ in 0..<9 { try await socket.send(text: "A") }
+                    // Far more than the eight messages a WebSocket reads ahead of its route.
+                    for _ in 0..<64 { try await socket.send(text: "A") }
+                    release.yield()
+                    try await socket.close(code: 1000)
                     let close = try await socket.next()
-                    #expect(close == .close(code: 1008))
+                    #expect(close == .close(code: 1000))
                 }
+                let count = await counts.first(where: { _ in true })
+                #expect(count == 64)
             }
         }
     }

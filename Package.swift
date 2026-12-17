@@ -102,7 +102,7 @@ let package = Package(
 
         // The local server spike exports HTTPServerWebSockets as a separate product.
         .package(
-            path: "../swift-http-server",
+            path: "/Users/timc/Developer/Swiftlang/swift-http-server",
             traits: [.defaults, .trait(name: "HTTP3", condition: .when(traits: ["UnstableHTTP3"]))]
         ),
 

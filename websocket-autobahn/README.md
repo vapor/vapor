@@ -6,7 +6,7 @@ Run the core checks from the Vapor repository root.
 swift run --package-path websocket-autobahn autobahn
 ```
 
-The CLI is a standalone Swift package. It uses Swift Argument Parser for options and Swift Subprocess to build and run Development and control Docker. The [Autobahn Testsuite](https://github.com/crossbario/autobahn-testsuite) runs inside its own image. You need Swift 6.4 and a local Docker daemon. You don't need Python on the host. This branch currently expects the revised `swift-http-server` checkout beside Vapor.
+The CLI is a standalone Swift package. It uses Swift Argument Parser for options and Swift Subprocess to build and run Development and control Docker. The [Autobahn Testsuite](https://github.com/crossbario/autobahn-testsuite) runs inside its own image. You need Swift 6.4 and a local Docker daemon. You don't need Python on the host. This spike uses a local `swift-http-server` checkout on `websocket-spike`. Adjust the path in Vapor's `Package.swift` if your checkout lives elsewhere.
 
 The image is pinned to Autobahn 25.10.1 for Linux amd64. Enable amd64 emulation in Docker Desktop on Apple Silicon. On macOS the client uses `host.docker.internal`. On Linux run the CLI directly on the Docker host so the client can use host networking.
 

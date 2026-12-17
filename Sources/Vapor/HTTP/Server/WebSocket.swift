@@ -28,7 +28,8 @@ public struct WebSocket: Sendable {
     ///
     /// Iteration ends when the client closes the WebSocket, and throws if it breaks the protocol or disappears
     /// without closing. There is one iterator. By default, a separate reader handles control frames
-    /// and queues up to eight messages before closing an overloaded connection.
+    /// and queues up to eight messages. When the queue fills, the reader waits for room,
+    /// so control frames can also be delayed until the route catches up.
     public var messages: Messages {
         Messages(inbound: self.inbound)
     }
@@ -149,7 +150,8 @@ extension WebSocket {
         public var perMessageDeflate = false
         #endif
 
-        /// Total budget from the first Close request through transport teardown.
+        /// Time to complete the WebSocket closing handshake from the first queued Close.
+        /// Transport teardown has a separate budget of the same duration.
         public var closeTimeout: Duration
 
         public init(
