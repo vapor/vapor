@@ -1,6 +1,5 @@
 import Crypto
 import HTTPTypes
-import NIOCore
 import RoutingKit
 import Synchronization
 import Testing

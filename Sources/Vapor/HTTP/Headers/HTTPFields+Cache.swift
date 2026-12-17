@@ -7,6 +7,12 @@ public import Foundation
 #endif
 
 extension HTTPFields {
+    /// FileIO supplies either a quoted file tag or a bare digest. Both need quotes in a weak tag.
+    static func weakETag(_ tag: String) -> String {
+        if tag.hasPrefix("W/") { return tag }
+        return tag.hasPrefix("\"") ? "W/" + tag : "W/\"\(tag)\""
+    }
+
     /// Determines when the cached data should be expired.
     ///
     /// This first checks to see if the `Cache-Control` header is present.  If it is, and `no-store`

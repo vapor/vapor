@@ -5,26 +5,31 @@ import PackageDescription
 let package = Package(
     name: "vapor",
     platforms: [
-        .macOS("26.2"),
-        .iOS("26.2"),
-        .tvOS("26.2"),
-        .watchOS("26.2"),
+        .macOS(.v27),
+        .iOS(.v27),
+        .tvOS(.v27),
+        .watchOS(.v27),
     ],
     products: [
         .library(name: "Vapor", targets: ["Vapor"]),
         .library(name: "VaporTesting", targets: ["VaporTesting"]),
         .library(name: "VaporMacros", targets: ["VaporMacros"]),
+        .library(name: "VaporOpenAPI", targets: ["VaporOpenAPI"]),
     ],
     traits: [
         .trait(name: "WebSockets"),
         .trait(name: "HTTPClient"),
         .trait(name: "Multipart"),
         .trait(name: "MacroRouting"),
+        .trait(name: "UnstableHTTP3"),
+        .trait(name: "OpenAPI"),
+        .trait(name: "Compression"),
         .default(enabledTraits: [
             "WebSockets",
             "HTTPClient",
             "Multipart",
             "MacroRouting",
+            "Compression",
         ]),
     ],
     dependencies: [
@@ -38,7 +43,7 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-configuration.git", from: "1.0.0", traits: ["CommandLineArguments"]),
 
         // 🔑 Hashing (SHA2, HMAC), encryption (AES), public-key (RSA), and random data generation.
-        .package(url: "https://github.com/apple/swift-crypto.git", "4.0.0"..<"6.0.0"),
+        .package(url: "https://github.com/apple/swift-crypto.git", from: "5.0.0"),
 
         // 🚍 High-performance trie-node router.
         .package(url: "https://github.com/vapor/routing-kit.git", from: "5.0.0-beta"),
@@ -59,7 +64,7 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-metrics.git", from: "2.5.0"),
 
         // Swift tracing API
-        .package(url: "https://github.com/apple/swift-distributed-tracing.git", from: "1.1.0"),
+        .package(url: "https://github.com/apple/swift-distributed-tracing.git", .upToNextMinor(from: "1.5.0")),
 
         // Swift service context
         .package(url: "https://github.com/apple/swift-service-context.git", from: "1.0.0"),
@@ -72,7 +77,7 @@ let package = Package(
         //        .package(url: "https://github.com/vapor/websocket-kit.git", from: "2.13.0"),
 
         // MultipartKit, Multipart encoding and decoding
-        .package(url: "https://github.com/vapor/multipart-kit.git", from: "5.0.0-beta.1"),
+        .package(url: "https://github.com/vapor/multipart-kit.git", from: "5.0.0-beta.3"),
 
         // Low-level atomic operations
         .package(url: "https://github.com/apple/swift-atomics.git", from: "1.1.0"),
@@ -84,11 +89,11 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-http-types", from: "1.7.0"),
 
         // Common data structures
-        // Pin until Async Algorithms releases a fix for the Collections 1.7.0 preview APIs.
-        .package(url: "https://github.com/apple/swift-collections", exact: "1.6.0"),
+        // Work around the SwiftPM bug until https://github.com/swiftlang/swift-package-manager/pull/10726 is shipped.
+        .package(url: "https://github.com/apple/swift-collections", exact: "1.7.6"),
 
         // X509 certificate types for the Swift ecosystem
-        .package(url: "https://github.com/apple/swift-certificates.git", from: "1.14.0"),
+        .package(url: "https://github.com/apple/swift-certificates.git", from: "1.21.0"),
 
         // Work with certificate encoding schemes
         .package(url: "https://github.com/apple/swift-asn1.git", from: "1.0.0"),
@@ -100,7 +105,18 @@ let package = Package(
         .package(url: "https://github.com/swiftlang/swift-syntax.git", from: "602.0.0"),
 
         // HTTP Server for low level request and response handling
-        .package(url: "https://github.com/swift-server/swift-http-server.git", .upToNextMinor(from: "0.3.0")),
+        .package(
+            url: "https://github.com/swift-server/swift-http-server.git",
+            .upToNextMinor(from: "0.6.0"),
+            traits: [.defaults, .trait(name: "HTTP3", condition: .when(traits: ["UnstableHTTP3"]))]
+        ),
+
+        // HTTP/3 and QUIC support for SwiftNIO - used for testing
+        .package(url: "https://github.com/apple/swift-nio-http3.git", .upToNextMinor(from: "0.5.0")),
+        .package(url: "https://github.com/apple/swift-nio-quic.git", .upToNextMinor(from: "0.8.0")),
+
+        // OpenAPI document types, used by the OpenAPI trait
+        .package(url: "https://github.com/mattpolzin/OpenAPIKit", from: "7.0.0", traits: []),
     ],
     targets: [
         // Vapor
@@ -117,7 +133,7 @@ let package = Package(
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOFoundationEssentialsCompat", package: "swift-nio"),
                 .product(name: "NIOCertificateReloading", package: "swift-nio-extras"),
-                .product(name: "NIOHTTPCompression", package: "swift-nio-extras"),
+                .target(name: "CVaporZlib", condition: .when(traits: ["Compression"])),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "NIOWebSocket", package: "swift-nio", condition: .when(traits: ["WebSockets"])),
                 .product(name: "Crypto", package: "swift-crypto"),
@@ -140,6 +156,12 @@ let package = Package(
             swiftSettings: swiftSettings
         ),
 
+        .systemLibrary(
+            name: "CVaporZlib",
+            pkgConfig: "zlib",
+            providers: [.apt(["zlib1g-dev"]), .brew(["zlib"])]
+        ),
+
         .macro(
             name: "VaporMacrosPlugin",
             dependencies: [
@@ -159,6 +181,14 @@ let package = Package(
                 .target(name: "VaporMacrosPlugin", condition: .when(traits: ["MacroRouting"])),
                 "Vapor",
                 .product(name: "HTTPTypes", package: "swift-http-types"),
+            ],
+            swiftSettings: swiftSettings
+        ),
+
+        .target(
+            name: "VaporOpenAPI",
+            dependencies: [
+                .product(name: "OpenAPIKit", package: "OpenAPIKit", condition: .when(traits: ["OpenAPI"]))
             ],
             swiftSettings: swiftSettings
         ),
@@ -195,6 +225,7 @@ let package = Package(
         .testTarget(
             name: "VaporTests",
             dependencies: [
+                .product(name: "NIOHTTPCompression", package: "swift-nio-extras", condition: .when(traits: ["Compression"])),
                 .product(name: "NIOSSL", package: "swift-nio-ssl"),
                 .product(name: "NIOCertificateReloading", package: "swift-nio-extras"),
                 .product(name: "SwiftASN1", package: "swift-asn1"),
@@ -204,6 +235,9 @@ let package = Package(
                 .product(name: "AsyncHTTPClient", package: "async-http-client"),
                 .product(name: "MetricsTestKit", package: "swift-metrics"),
                 .product(name: "InMemoryTracing", package: "swift-distributed-tracing"),
+                .product(name: "NIOHTTP3", package: "swift-nio-http3", condition: .when(traits: ["UnstableHTTP3"])),
+                .product(name: "NIOQUIC", package: "swift-nio-quic", condition: .when(traits: ["UnstableHTTP3"])),
+                .product(name: "NIOHTTPTypes", package: "swift-nio-extras"),
             ],
             resources: [
                 .copy("Utilities/foo.txt"),
@@ -216,6 +250,9 @@ let package = Package(
                 .copy("Utilities/localhost.crt"),
                 .copy("Utilities/localhost.key"),
                 .copy("Utilities/long-test-file.txt"),
+                .copy("Utilities/http3.crt"),
+                .copy("Utilities/http3.key"),
+                .copy("Utilities/http3-cacert.pem"),
             ],
             swiftSettings: swiftSettings
         ),
@@ -235,6 +272,14 @@ let package = Package(
                 .target(name: "VaporMacros"),
                 .target(name: "VaporTesting"),
                 .product(name: "HTTPTypes", package: "swift-http-types"),
+            ],
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "VaporOpenAPITests",
+            dependencies: [
+                "VaporOpenAPI",
+                .product(name: "OpenAPIKit", package: "OpenAPIKit", condition: .when(traits: ["OpenAPI"])),
             ],
             swiftSettings: swiftSettings
         ),

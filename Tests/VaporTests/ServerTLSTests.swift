@@ -18,6 +18,11 @@ import X509
 
 @testable import Vapor
 
+#if UnstableHTTP3
+import NIOQUIC
+import NIOHTTPTypes
+#endif
+
 @Suite("Server TLS Tests")
 struct ServerTLSTests {
 
@@ -477,6 +482,19 @@ struct ServerTLSTests {
         }
     }
 
+    private static let connectionHeaderNames = ["connection", "keep-alive", "proxy-connection", "upgrade", "transfer-encoding"]
+
+    private static func responseWithConnectionHeaders() -> Response {
+        var response = Response(body: "world")
+        response.headers[.connection] = "keep-alive"
+        response.headers[.keepAlive] = "timeout=5"
+        response.headers[HTTPField.Name("Proxy-Connection")!] = "keep-alive"
+        response.headers[.upgrade] = "websocket"
+        response.headers[.transferEncoding] = "chunked"
+        response.headers[.cacheControl] = "no-cache"
+        return response
+    }
+
     @Test("HTTP/1.1 client is served when the server also offers HTTP/2", .timeLimit(.minutes(1)))
     func testHTTP1ClientAgainstHTTP2EnabledServer() async throws {
         try await withApp { app in
@@ -485,8 +503,9 @@ struct ServerTLSTests {
                 certificateChain: [credentials.certificate],
                 privateKey: credentials.privateKey
             )
-            app.serverConfiguration.httpVersions = [.http1_1, .http2(config: .defaults)]
-            app.get("hello") { _ in "world" }
+            app.serverConfiguration.httpVersions = [.http1_1, .http2]
+            app.get("hello") { _ in Self.responseWithConnectionHeaders() }
+            app.get("version") { req in "\(req.version.major).\(req.version.minor)" }
 
             try await withRunningServer(app) { port in
                 // Force the client to HTTP/1.1: enabling HTTP/2 on the server must not break H1 clients.
@@ -497,7 +516,16 @@ struct ServerTLSTests {
                     )
                     #expect(response.status == .ok)
                     #expect(response.version == .http1_1)
+                    #expect(response.headers.first(name: "keep-alive") == "timeout=5")
+                    #expect(response.headers.first(name: "proxy-connection") == "keep-alive")
+                    #expect(response.headers.first(name: "upgrade") == "websocket")
                     #expect(try await response.body.collect(upTo: 1024).string == "world")
+
+                    let versionResponse = try await client.execute(
+                        HTTPClientRequest(url: "https://127.0.0.1:\(port)/version"),
+                        timeout: .seconds(30)
+                    )
+                    #expect(try await versionResponse.body.collect(upTo: 1024).string == "1.1")
                 }
             }
         }
@@ -511,8 +539,9 @@ struct ServerTLSTests {
                 certificateChain: [credentials.certificate],
                 privateKey: credentials.privateKey
             )
-            app.serverConfiguration.httpVersions = [.http1_1, .http2(config: .defaults)]
-            app.get("hello") { _ in "world" }
+            app.serverConfiguration.httpVersions = [.http1_1, .http2]
+            app.get("hello") { _ in Self.responseWithConnectionHeaders() }
+            app.get("version") { req in "\(req.version.major).\(req.version.minor)" }
 
             try await withRunningServer(app) { port in
                 // The client defaults to `.automatic`, advertising both h2 and http/1.1 over ALPN.
@@ -524,11 +553,144 @@ struct ServerTLSTests {
                     )
                     #expect(response.status == .ok)
                     #expect(response.version == .http2)
+                    for name in Self.connectionHeaderNames {
+                        #expect(!response.headers.contains(name: name))
+                    }
+                    #expect(response.headers.first(name: "cache-control") == "no-cache")
                     #expect(try await response.body.collect(upTo: 1024).string == "world")
+
+                    let versionResponse = try await client.execute(
+                        HTTPClientRequest(url: "https://127.0.0.1:\(port)/version"),
+                        timeout: .seconds(30)
+                    )
+                    #expect(try await versionResponse.body.collect(upTo: 1024).string == "2.0")
                 }
             }
         }
     }
+
+    @Test("Graceful shutdown closes HTTP/2 connections after the configured limit", .timeLimit(.minutes(1)))
+    func testGracefulShutdownLimitClosesHTTP2Connections() async throws {
+        try await withApp { app in
+            let credentials = try TestCredentials.localhost()
+            app.serverConfiguration.tlsConfiguration = .inMemory(
+                certificateChain: [credentials.certificate],
+                privateKey: credentials.privateKey
+            )
+            app.serverConfiguration.httpVersions = [
+                .http1_1,
+                .http2(config: .init(gracefulShutdown: .init(maximumGracefulShutdownDuration: .milliseconds(200)))),
+            ]
+            app.serverConfiguration.address = .hostname("127.0.0.1", port: 0)
+
+            let (handlerStarted, handlerStartedContinuation) = AsyncStream.makeStream(of: Void.self)
+            let (releaseHandler, releaseHandlerContinuation) = AsyncStream.makeStream(of: Void.self)
+            app.get("slow") { _ -> String in
+                handlerStartedContinuation.finish()
+                for await _ in releaseHandler {}
+                return "drained"
+            }
+
+            try await app.boot()
+            let serviceGroup = ServiceGroup(
+                configuration: .init(
+                    services: [.init(service: app.server, successTerminationBehavior: .gracefullyShutdownGroup)],
+                    logger: Logger.current
+                )
+            )
+
+            try await withTLSClient(trustingOnly: credentials.nioCertificate) { client in
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    group.addTask { try await serviceGroup.run() }
+                    let port = try #require(try await app.server.listeningAddress.port)
+
+                    async let response = client.execute(
+                        HTTPClientRequest(url: "https://127.0.0.1:\(port)/slow"),
+                        timeout: .seconds(30)
+                    )
+                    for await _ in handlerStarted {}
+
+                    // The handler stays blocked, so only the limit can end the connection before the client times out.
+                    let shutdownStarted = ContinuousClock.now
+                    await serviceGroup.triggerGracefulShutdown()
+                    do {
+                        let response = try await response
+                        Issue.record("Expected the connection to be closed, got \(response.status)")
+                    } catch {}
+                    #expect(ContinuousClock.now - shutdownStarted < .seconds(10))
+
+                    releaseHandlerContinuation.finish()
+                    try await group.waitForAll()
+                }
+            }
+        }
+    }
+
+    #if UnstableHTTP3
+    @Test("Server serves over HTTP/3", .timeLimit(.minutes(1)))
+    func servesOverHTTP3() async throws {
+        var logger = Logger(label: "http3-test")
+        logger.logLevel = .debug
+        try await withApp(logger: logger) { app in
+            let credentials = try TestCredentials.http3()
+            app.serverConfiguration.tlsConfiguration = .pemFile(
+                certificateChainPath: credentials.certificatePath,
+                privateKeyPath: credentials.privateKeyPath
+            )
+            // Offer HTTP/3 only.
+            app.serverConfiguration.httpVersions = [.http3]
+            app.get("hello") { _ in Self.responseWithConnectionHeaders() }
+            app.get("version") { req in "\(req.version.major).\(req.version.minor)" }
+
+            try await withRunningServer(app) { port in
+                // The client defaults to `.automatic`, advertising both (and only) h2 and http/1.1 over ALPN.
+                // The server offers only h3, so the client should fail to negotiate a compatible protocol and throw an error.
+                try await withTLSClient(trustingOnly: credentials.nioCertificate) { client in
+                    _ = await #expect(throws: (any Error).self) {
+                        try await client.execute(
+                            HTTPClientRequest(url: "https://127.0.0.1:\(port)/hello"),
+                            timeout: .seconds(30)
+                        )
+                    }
+                }
+
+                let caCertPath = try #require(Bundle.module.url(forResource: "http3-cacert", withExtension: "pem")).path()
+                try await withTestHTTP3Client(ipAddress: "127.0.0.1", port: port, trustRootsPEMPath: caCertPath) { inbound, outbound in
+                    try await outbound.write(.head(.init(method: .get, scheme: "https", authority: "127.0.0.1:\(port)", path: "/hello")))
+                    try await outbound.write(.end(nil))
+
+                    for try await part in inbound {
+                        switch part {
+                        case .head(let header):
+                            #expect(header.status == .ok)
+                            for name in Self.connectionHeaderNames {
+                                #expect(header.headerFields[HTTPField.Name(name)!] == nil)
+                            }
+                            #expect(header.headerFields[.cacheControl] == "no-cache")
+                        case .body(let body):
+                            #expect(String(buffer: body) == "world")
+                        case .end:
+                            break
+                        }
+                    }
+                }
+
+                try await withTestHTTP3Client(ipAddress: "127.0.0.1", port: port, trustRootsPEMPath: caCertPath) { inbound, outbound in
+                    try await outbound.write(.head(.init(method: .get, scheme: "https", authority: "127.0.0.1:\(port)", path: "/version")))
+                    try await outbound.write(.end(nil))
+
+                    var body = ""
+                    for try await part in inbound {
+                        if case .body(let buffer) = part {
+                            body += String(buffer: buffer)
+                        }
+                    }
+                    #expect(body == "3.0")
+                }
+            }
+        }
+    }
+    #endif
 
     // MARK: - Client certificates
 
@@ -691,34 +853,6 @@ struct ServerTLSTests {
 
 // MARK: - Helpers
 
-/// The long-lived self-signed certificate used by the TLS tests.
-///
-/// `CN=localhost`, with `DNS:localhost` and `IP:127.0.0.1` subject alternative names, valid until
-/// 2126. The SANs are what allow the tests to use full hostname verification rather than weakening
-/// the client; the older `expired.crt` fixture has no SANs and expired in 2022.
-private struct TestCredentials {
-    let certificatePath: String
-    let privateKeyPath: String
-    let certificate: Certificate
-    let privateKey: Certificate.PrivateKey
-    let nioCertificate: NIOSSLCertificate
-
-    static func localhost() throws -> Self {
-        let certificateURL = try #require(Bundle.module.url(forResource: "localhost", withExtension: "crt"))
-        let privateKeyURL = try #require(Bundle.module.url(forResource: "localhost", withExtension: "key"))
-        let certificatePEM = try String(contentsOf: certificateURL, encoding: .utf8)
-        let privateKeyPEM = try String(contentsOf: privateKeyURL, encoding: .utf8)
-
-        return Self(
-            certificatePath: certificateURL.path,
-            privateKeyPath: privateKeyURL.path,
-            certificate: try Certificate(pemEncoded: certificatePEM),
-            privateKey: try Certificate.PrivateKey(pemEncoded: privateKeyPEM),
-            nioCertificate: try NIOSSLCertificate(bytes: Array(certificatePEM.utf8), format: .pem)
-        )
-    }
-}
-
 /// Generate a self-signed localhost certificate with SANs for hostname verification.
 private struct SelfSignedCredentials {
     let certificatePEM: String
@@ -837,7 +971,7 @@ extension LiveClientOptions {
 /// to tell which test's connection stalled, or whether it stalled at all versus never starting.
 private func withTLSClient<T>(
     trustingOnly trustedCertificate: NIOSSLCertificate? = nil,
-    verification: CertificateVerification = .fullVerification,
+    verification: NIOSSL::CertificateVerification = .fullVerification,
     httpVersion: HTTPClient.Configuration.HTTPVersion = .automatic,
     test: String = #function,
     _ body: (HTTPClient) async throws -> T
