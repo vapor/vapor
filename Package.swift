@@ -69,6 +69,13 @@ let package = Package(
         // Swift service context
         .package(url: "https://github.com/apple/swift-service-context.git", from: "1.0.0"),
 
+        // AsyncStreaming channels used by the Development chat example.
+        .package(
+            url: "https://github.com/apple/swift-async-algorithms.git",
+            from: "1.1.7",
+            traits: [.trait(name: "UnstableAsyncStreaming", condition: .when(traits: ["WebSockets"]))]
+        ),
+
         // Common algorithms
         .package(url: "https://github.com/apple/swift-algorithms.git", from: "1.0.0"),
 
@@ -186,10 +193,24 @@ let package = Package(
             swiftSettings: swiftSettings
         ),
 
+        // Shared with the integration tests so the example runs against real sockets.
+        .target(
+            name: "DevelopmentChat",
+            dependencies: [
+                .target(name: "Vapor", condition: .when(traits: ["WebSockets"])),
+                .product(name: "AsyncStreaming", package: "swift-async-algorithms", condition: .when(traits: ["WebSockets"])),
+                .product(name: "DequeModule", package: "swift-collections", condition: .when(traits: ["WebSockets"])),
+                .product(name: "BasicContainers", package: "swift-collections", condition: .when(traits: ["WebSockets"])),
+                .product(name: "RoutingKit", package: "routing-kit", condition: .when(traits: ["WebSockets"])),
+            ],
+            swiftSettings: swiftSettings
+        ),
+
         // Development
         .executableTarget(
             name: "Development",
             dependencies: [
+                .target(name: "DevelopmentChat", condition: .when(traits: ["WebSockets"])),
                 .target(name: "Vapor"),
                 .product(name: "X509", package: "swift-certificates"),
                 "VaporMacros",
@@ -218,6 +239,7 @@ let package = Package(
         .testTarget(
             name: "VaporTests",
             dependencies: [
+                .target(name: "DevelopmentChat", condition: .when(traits: ["WebSockets"])),
                 .product(name: "NIOHTTPCompression", package: "swift-nio-extras", condition: .when(traits: ["Compression"])),
                 .product(name: "NIOSSL", package: "swift-nio-ssl"),
                 .product(name: "NIOCertificateReloading", package: "swift-nio-extras"),

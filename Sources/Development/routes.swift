@@ -7,6 +7,10 @@ import Vapor
 import VaporMacros
 import _NIOFileSystem
 
+#if WebSockets
+import DevelopmentChat
+#endif
+
 struct Creds: Content {
     var email: String
     var password: String
@@ -57,6 +61,9 @@ func routes(_ app: Application) async throws {
     }
 
     #if WebSockets
+    // Open /chat twice. Each participant receives "ready" followed by messages from the room.
+    registerChat(app)
+
     // Autobahn expects an exact echo, including empty messages and the text "close".
     // Its largest message needs 16 MiB plus a 10-byte server frame header on the way back.
     let autobahnMessageSize = 16 << 20
