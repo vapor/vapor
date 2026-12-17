@@ -56,11 +56,9 @@ The timings below are from an Apple Silicon Mac with Swift 6.4.4 and Docker Desk
 | Limits | 38.0 s | 54 OK |
 | Compression | Several minutes | 216 OK |
 
-Only `/autobahn/echo` opts into 16 MiB incoming messages and a 16 MiB outbound buffer plus 10 bytes for the largest frame header. The incoming limit applies to both compressed and inflated data. Other routes keep the defaults of 1 MiB inbound and 4 MiB queued outbound.
+The echo route raises both incoming and outgoing message limits to 16 MiB. The incoming limit applies to both compressed and inflated data. The outbound limit counts the original payload. The first frame can go straight to an idle writer, so the route leaves the pending queue at its default of 4 MiB. Other routes default to 1 MiB incoming messages and 4 MiB outgoing messages.
 
-The echo route uses the default sequential reads. It awaits each send before requesting the next message, so a later Close or malformed frame cannot interrupt an earlier reply. Keep iterating after each reply to process control frames.
-
-For a send-only route, or to handle Ping and Close while the route is busy, set `configuration.readAhead = true` before passing the configuration to `app.webSocket`. The reader pauses when its eight-message queue fills. With read-ahead enabled, a peer Close or protocol error can prevent a reply to an earlier message.
+All routes use the same reader. It processes control frames while the route is busy, until the inbox holds eight messages or lacks space for another maximum-size message. The echo route awaits each send before asking for more input. On a peer Close or a protocol error, the reader allows up to 250 ms (capped by `closeTimeout`) for replies to earlier messages.
 
 Autobahn 25.10.1 always labels three cases informational. The Swift test `WebSocketTests.orderedEcho` checks the corresponding frame order and close codes.
 
