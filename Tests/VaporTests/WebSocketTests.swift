@@ -432,11 +432,12 @@ struct WebSocketTests {
         }
     }
 
-    @Test("An echo route can return 4 MiB when its buffer includes space for the header", .timeLimit(.minutes(1)))
+    @Test("A 4 MiB message fits an idle output with a 127-byte pending queue", .timeLimit(.minutes(1)))
     func largeMessageEcho() async throws {
         let size = 4 << 20
         try await withApp(configReader: testConfigReader) { app in
-            try app.webSocket("echo", configuration: .init(maxMessageSize: size, maxOutboundBufferSize: size + 10)) { _, input, output in
+            try app.webSocket("echo", configuration: .init(maxMessageSize: size, maxOutboundMessageSize: size, maxOutboundBufferSize: 127))
+            { _, input, output in
                 try await input.forEachMessage { message in
                     try await output.send(message)
                 }

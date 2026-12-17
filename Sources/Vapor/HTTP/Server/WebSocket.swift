@@ -208,7 +208,11 @@ public enum WebSocket {
         /// queued, `closeTimeout` takes over from active deadlines.
         public var writeTimeout: Duration?
 
-        /// Maximum queued outbound bytes, including frame headers. Defaults to 4 MiB.
+        /// Maximum payload bytes for one uncompressed message. Defaults to 4 MiB.
+        /// An idle writer can send a message larger than the pending queue.
+        public var maxOutboundMessageSize: Int
+
+        /// Maximum pending encoded bytes behind the active frame, including headers. Defaults to 4 MiB.
         /// Allow at least 127 bytes for a full Pong frame. Close has its own reserved space.
         public var maxOutboundBufferSize: Int
 
@@ -225,11 +229,13 @@ public enum WebSocket {
 
         public init(
             maxMessageSize: Int = 1 << 20,
+            maxOutboundMessageSize: Int = 4 << 20,
             maxOutboundBufferSize: Int = 4 << 20,
             closeTimeout: Duration = .seconds(5)
         ) {
             self.maxMessageSize = maxMessageSize
             self.maxInboundBufferSize = max(4 << 20, maxMessageSize)
+            self.maxOutboundMessageSize = maxOutboundMessageSize
             self.maxOutboundBufferSize = maxOutboundBufferSize
             self.closeTimeout = closeTimeout
         }

@@ -12,6 +12,7 @@ extension WebSocket.Configuration {
     fileprivate var serverSettings: NIOHTTPServer.WebSocketConfiguration {
         var settings = NIOHTTPServer.WebSocketConfiguration(
             maxMessageSize: self.maxMessageSize,
+            maxOutboundMessageSize: self.maxOutboundMessageSize,
             maxOutboundBufferSize: self.maxOutboundBufferSize,
             closeTimeout: self.closeTimeout
         )

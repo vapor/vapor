@@ -65,9 +65,9 @@ func routes(_ app: Application) async throws {
     try registerChat(app)
 
     // Autobahn expects an exact echo, including empty messages and the text "close".
-    // Its largest message needs 16 MiB plus a 10-byte server frame header on the way back.
+    // Both directions allow the largest test payload. The pending queue keeps its default budget.
     let autobahnMessageSize = 16 << 20
-    var autobahn = WebSocket.Configuration(maxMessageSize: autobahnMessageSize, maxOutboundBufferSize: autobahnMessageSize + 10)
+    var autobahn = WebSocket.Configuration(maxMessageSize: autobahnMessageSize, maxOutboundMessageSize: autobahnMessageSize)
     #if Compression
     autobahn.perMessageDeflate = true
     #endif
