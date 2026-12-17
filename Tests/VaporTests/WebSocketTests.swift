@@ -171,8 +171,10 @@ struct WebSocketTests {
         let (hold, release) = AsyncStream.makeStream(of: Void.self)
         let (finished, result) = AsyncStream.makeStream(of: Bool.self)
         try await withApp(configReader: testConfigReader) { app in
-            app.webSocket("busy", configuration: .init(closeTimeout: .milliseconds(500))) { _, _, output in
+            app.webSocket("busy", configuration: .init(closeTimeout: .milliseconds(500))) { _, input, output in
                 defer { result.finish() }
+                // Only start the short closing deadline once the client has finished upgrading.
+                guard try await input.receive() != nil else { return }
                 try await output.close()
                 for await _ in hold {}
                 result.yield(!Task.isCancelled)
@@ -181,6 +183,7 @@ struct WebSocketTests {
             try await withRunningServer(app) { port in
                 defer { release.finish() }
                 let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/busy") { socket in
+                    try await socket.send(text: "ready")
                     let close = try await socket.next()
                     try await socket.close()
                     return [close, try await socket.next()]
@@ -219,19 +222,21 @@ struct WebSocketTests {
     func activeDeadlines() async throws {
         try await withApp(configReader: testConfigReader) { app in
             var config = WebSocket.Configuration()
-            config.idleTimeout = .milliseconds(500)
-            config.writeTimeout = .milliseconds(100)
+            // Leave headroom for connection setup and scheduling alongside the full TLS suite.
+            // Each pause exceeds the write timeout and all six echoes span more than one idle budget.
+            config.idleTimeout = .seconds(2)
+            config.writeTimeout = .milliseconds(300)
             app.webSocket("idle", configuration: config) { _, input, output in
                 try await input.forEachMessage { message in try await output.send(message) }
             }
             try await withRunningServer(app) { port in
                 try await TestWebSocketClient.withWebSocket(port: port, path: "/idle") { socket in
                     // The exchange lasts longer than either deadline. Each completed echo extends its life.
-                    for index in 0..<4 {
+                    for index in 0..<6 {
                         try await socket.send(text: String(index))
                         let echo = try await socket.next()
                         #expect(echo == .text(String(index)))
-                        try await Task.sleep(for: .milliseconds(200))
+                        try await Task.sleep(for: .milliseconds(500))
                     }
                     let end = try await socket.next()
                     #expect(end == nil)
@@ -244,7 +249,7 @@ struct WebSocketTests {
     func testUnansweredCloseIsTimedOut() async throws {
         try await withApp(configReader: testConfigReader) { app in
             app.webSocket("once", configuration: .init(closeTimeout: .seconds(1))) { _, input, output in
-                guard let _ = try await input.receive() else { return }
+                guard try await input.receive() != nil else { return }
                 try await output.send("only message")
             }
 
