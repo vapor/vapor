@@ -64,25 +64,27 @@ func routes(_ app: Application) async throws {
     #if Compression
     autobahn.perMessageDeflate = true
     #endif
-    app.webSocket("autobahn", "echo", configuration: autobahn) { _, socket in
-        for try await message in socket.messages {
-            try await socket.send(message)
+    app.webSocket("autobahn", "echo", configuration: autobahn) { _, input, output in
+        try await input.forEachMessage { message in
+            try await output.send(message)
         }
     }
 
     // Connect to ws://127.0.0.1:<listening-port>/ws. Send "close" to finish the conversation.
-    app.webSocket("ws") { request, socket in
+    app.webSocket("ws") { request, input, output in
         let peer = request.remoteAddress?.description ?? "there"
-        try await socket.send("Hello 👋 \(peer)")
-        for try await message in socket.messages {
-            switch message {
+        try await output.send("Hello 👋 \(peer)")
+        var input = input
+        while let next = try await input.receive() {
+            switch next.message {
             case .text("close"):
                 return
             case .text(let text):
-                try await socket.send(String(text.reversed()))
+                try await output.send(String(text.reversed()))
             case .binary(let bytes):
-                try await socket.send(bytes)
+                try await output.send(bytes)
             }
+            input = next.remaining()
         }
     }
     #endif

@@ -12,9 +12,9 @@ extension Request {
     /// ```swift
     /// app.get("chat") { req in
     ///     _ = try req.auth.require(User.self)
-    ///     return try req.webSocket { req, ws in
-    ///         for try await message in ws.messages {
-    ///             try await ws.send(message)
+    ///     return try req.webSocket { req, input, output in
+    ///         try await input.forEachMessage { message in
+    ///             try await output.send(message)
     ///         }
     ///     }
     /// }
@@ -28,7 +28,7 @@ extension Request {
     ///
     /// - Parameters:
     ///   - subprotocols: The subprotocols this route speaks. The first one the client offered that is in this list
-    ///     is agreed, and reported as ``WebSocket/subprotocol``.
+    ///     is agreed, and reported on the output as `output.subprotocol`.
     ///   - configuration: Set `allowedOrigins` for routes that use cookies for authentication.
     ///   - onUpgrade: The closure that uses the WebSocket.
     /// - Throws: An invalid handshake produces 426 on HTTP/1 or 400 on HTTP/2 and HTTP/3.
@@ -36,7 +36,7 @@ extension Request {
     public func webSocket(
         subprotocols: [String] = [],
         configuration: WebSocket.Configuration = .init(),
-        onUpgrade: @Sendable @escaping (Request, WebSocket) async throws -> Void
+        onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
     ) throws -> Response {
         guard let identity = self.webSocketHandshake else {
             if self.version.major >= 2 {
@@ -83,7 +83,7 @@ extension Request {
             subprotocol: subprotocol,
             configuration: settings,
             onUpgrade: { inbound, outbound in
-                try await onUpgrade(request, WebSocket(inbound: inbound, outbound: outbound, subprotocol: subprotocol))
+                try await onUpgrade(request, WebSocket.Input(inbound), WebSocket.Output(outbound))
             }
         )
         return response

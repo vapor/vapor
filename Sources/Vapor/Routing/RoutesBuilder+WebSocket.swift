@@ -6,9 +6,9 @@ extension RoutesBuilder {
     /// Adds a route that opens a WebSocket.
     ///
     /// ```swift
-    /// app.webSocket("echo") { req, ws in
-    ///     for try await message in ws.messages {
-    ///         try await ws.send(message)
+    /// app.webSocket("echo") { req, input, output in
+    ///     try await input.forEachMessage { message in
+    ///         try await output.send(message)
     ///     }
     /// }
     /// ```
@@ -31,7 +31,7 @@ extension RoutesBuilder {
         _ path: PathComponent...,
         subprotocols: [String] = [],
         configuration: WebSocket.Configuration = .init(),
-        onUpgrade: @Sendable @escaping (Request, WebSocket) async throws -> Void
+        onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
     ) -> Route {
         self.webSocket(path, subprotocols: subprotocols, configuration: configuration, onUpgrade: onUpgrade)
     }
@@ -49,7 +49,7 @@ extension RoutesBuilder {
         _ path: [PathComponent],
         subprotocols: [String] = [],
         configuration: WebSocket.Configuration = .init(),
-        onUpgrade: @Sendable @escaping (Request, WebSocket) async throws -> Void
+        onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
     ) -> Route {
         // Keep CONNECT visible to middleware and out of ordinary GET routes.
         self.on(.connect, path) { request -> Response in

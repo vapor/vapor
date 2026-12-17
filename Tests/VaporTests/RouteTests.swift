@@ -482,7 +482,7 @@ struct RouteTests {
         try await withApp(configReader: testConfigReader) { app in
             app.get("chat", ":room") { request -> Response in
                 let room = try request.parameters.require("room")
-                var response = try request.webSocket { _, socket in
+                var response = try request.webSocket { _, _, socket in
                     try await socket.send(room)
                 }
                 response.headers[.init("X-Room")!] = room

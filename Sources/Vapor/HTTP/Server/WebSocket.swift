@@ -2,103 +2,139 @@
 import NIOHTTPServer
 import HTTPServerWebSockets
 
-/// An open WebSocket.
-///
-/// A route receives one once the handshake is done. Read what the client sends by iterating ``messages``, and answer
-/// with ``send(_:)-(String)``:
+/// A route owns a single incoming message stream and the right to close its output.
+/// Returning closes the socket normally. A thrown route error starts Close 1011.
 ///
 /// ```swift
-/// app.webSocket("echo") { req, ws in
-///     for try await message in ws.messages {
-///         try await ws.send(message)
+/// app.webSocket("echo") { _, input, output in
+///     try await input.forEachMessage { message in
+///         try await output.send(message)
 ///     }
 /// }
 /// ```
-///
-/// The WebSocket closes when the route's closure returns, so there is nothing to clean up: leaving the loop is enough.
-/// It can be handed to other tasks, and any number of them may send at once.
-public struct WebSocket: Sendable {
-    let inbound: NIOHTTPServer.WebSocketInbound
-    let outbound: NIOHTTPServer.WebSocketOutbound
-
-    /// The subprotocol agreed with the client, or `nil` if none was.
-    public let subprotocol: String?
-
-    /// The messages the client sends.
-    ///
-    /// Iteration ends when the client closes the WebSocket, and throws if it breaks the protocol or disappears
-    /// without closing. There is one iterator. By default, each call to `next()` requests one message.
-    /// Keep iterating after each reply so the reader can process Ping and Close. Enable
-    /// ``Configuration/readAhead`` to process incoming frames while the route is busy.
-    public var messages: Messages {
-        Messages(inbound: self.inbound)
-    }
-
-    /// The code the client closed the WebSocket with, or `nil` if it has not closed it or gave no code.
-    public var closeCode: CloseCode? {
-        (self.inbound.closeFrame?.code).map { CloseCode(rawValue: $0.rawValue) }
-    }
-
-    /// Sends a text message.
-    public func send(_ text: String) async throws {
-        try await self.outbound.send(text: text)
-    }
-
-    /// Sends a binary message.
-    public func send(_ bytes: some Collection<UInt8>) async throws {
-        try await self.outbound.send(binary: bytes)
-    }
-
-    /// Sends a message.
-    public func send(_ message: Message) async throws {
-        switch message {
-        case .text(let text): try await self.outbound.send(text: text)
-        case .binary(let bytes): try await self.outbound.send(binary: bytes)
-        }
-    }
-
-    /// Sends a ping, which the client answers on its own.
-    public func ping() async throws {
-        try await self.outbound.ping()
-    }
-
-    /// Starts closing the WebSocket.
-    ///
-    /// Once closing starts, further application sends fail. Returning from the route starts a normal Close
-    /// if needed. As soon as both Close frames have been exchanged, the server ends the connection or stream
-    /// even if the route is still running.
-    public func close(code: CloseCode = .normalClosure, reason: String = "") async throws {
-        try await self.outbound.close(code: .init(rawValue: code.rawValue), reason: reason)
-    }
-}
-
-extension WebSocket {
-    /// A message sent or received over a WebSocket.
+public enum WebSocket {
+    /// A single application message. Fragmentation is handled by the server.
     public enum Message: Sendable, Hashable {
         case text(String)
         case binary([UInt8])
-    }
 
-    /// The messages a client sends over a WebSocket.
-    public struct Messages: AsyncSequence, Sendable {
-        public typealias Element = Message
-
-        let inbound: NIOHTTPServer.WebSocketInbound
-
-        public struct AsyncIterator: AsyncIteratorProtocol {
-            var base: NIOHTTPServer.WebSocketInbound.AsyncIterator
-
-            public mutating func next() async throws -> Message? {
-                switch try await self.base.next() {
-                case .text(let text): .text(text)
-                case .binary(let bytes): .binary(bytes)
-                case nil: nil
-                }
+        fileprivate init(_ message: NIOHTTPServer.WebSocketMessage) {
+            switch message {
+            case .text(let string): self = .text(string)
+            case .binary(let bytes): self = .binary(bytes)
             }
         }
 
-        public func makeAsyncIterator() -> AsyncIterator {
-            AsyncIterator(base: self.inbound.makeAsyncIterator())
+        fileprivate var serverMessage: NIOHTTPServer.WebSocketMessage {
+            switch self {
+            case .text(let string): .text(string)
+            case .binary(let bytes): .binary(bytes)
+            }
+        }
+    }
+
+    public struct CloseFrame: Sendable, Hashable {
+        public let code: CloseCode?
+        public let reason: String
+    }
+
+    /// A structured child may send messages and pings, but cannot initiate Close.
+    public struct Sender: Sendable, ~Copyable, ~Escapable {
+        private let sender: NIOHTTPServer.WebSocketSender
+
+        @_lifetime(copy sender)
+        fileprivate init(_ sender: consuming NIOHTTPServer.WebSocketSender) {
+            self.sender = sender
+        }
+
+        public borrowing func send(_ message: Message) async throws { try await self.sender.send(message.serverMessage) }
+        public borrowing func send(_ text: String) async throws { try await self.sender.send(text) }
+        public borrowing func send(_ bytes: some Collection<UInt8>) async throws { try await self.sender.send(bytes) }
+        public borrowing func ping() async throws { try await self.sender.ping() }
+    }
+
+    /// The single owner of the outgoing stream. Closing consumes it even when validation fails.
+    public struct Output: Sendable, ~Copyable, ~Escapable {
+        // Swift 6.4 needs mutable storage to move this noncopyable field out of its owner.
+        fileprivate var outbound: NIOHTTPServer.WebSocketOutbound
+
+        @_lifetime(copy outbound)
+        init(_ outbound: consuming NIOHTTPServer.WebSocketOutbound) {
+            self.outbound = outbound
+        }
+
+        public var subprotocol: String? { self.outbound.subprotocol }
+
+        public borrowing func send(_ message: Message) async throws { try await self.outbound.send(message.serverMessage) }
+        public borrowing func send(_ text: String) async throws { try await self.outbound.send(text) }
+        public borrowing func send(_ bytes: some Collection<UInt8>) async throws { try await self.outbound.send(bytes) }
+        public borrowing func ping() async throws { try await self.outbound.ping() }
+
+        public consuming func close(code: CloseCode = .normalClosure, reason: String = "") async throws {
+            let outbound = consume self.outbound
+            try await outbound.close(code: .init(rawValue: code.rawValue), reason: reason)
+        }
+    }
+
+    /// Scoped to the upgrade handler. Consume it once, either directly or in a receive child.
+    public struct Input: Sendable, ~Copyable, ~Escapable {
+        private let inbound: NIOHTTPServer.WebSocketInbound
+
+        @_lifetime(copy inbound)
+        init(_ inbound: consuming NIOHTTPServer.WebSocketInbound) {
+            self.inbound = inbound
+        }
+
+        /// Process messages in order. Returns the peer's Close frame after the last message.
+        @discardableResult
+        public consuming func forEachMessage(
+            _ body: (Message) async throws -> Void
+        ) async throws -> CloseFrame {
+            let close = try await self.inbound.forEachMessage { try await body(Message($0)) }
+            return CloseFrame(code: close.code.map { .init(rawValue: $0.rawValue) }, reason: close.reason)
+        }
+
+        /// A message and the only handle that can continue reading this socket.
+        public struct Received: ~Copyable, ~Escapable {
+            public let message: Message
+            private var input: Input
+
+            /// Move the reader out of this result. Save the message first if you still need it.
+            @_lifetime(copy self)
+            public consuming func remaining() -> Input { self.input }
+
+            @_lifetime(copy remaining)
+            fileprivate init(message: Message, remaining: consuming Input) {
+                self.message = message
+                self.input = remaining
+            }
+        }
+
+        /// Read one message. At end of stream there is no reader to reuse.
+        @_lifetime(copy self)
+        public consuming func receive() async throws -> Received? {
+            var value: NIOHTTPServer.WebSocketMessage?
+            guard let next = try await self.inbound.receive(into: &value), let value else { return nil }
+            return Received(message: Message(value), remaining: Input(next))
+        }
+
+        /// Run one receiving child alongside independent senders. The first child to finish
+        /// ends the socket, cancels its siblings and waits for them. Producers must cooperate
+        /// with cancellation. Each send awaits its own write and respects the socket's limits.
+        public consuming func run(
+            with output: consuming Output,
+            receiving: @escaping @Sendable (consuming Input, consuming Sender) async throws -> Void,
+            sending: (@Sendable (consuming Sender) async throws -> Void)...
+        ) async throws {
+            try await self.inbound.run(
+                with: consume output.outbound,
+                receiving: { input, sender in
+                    try await receiving(Input(input), Sender(sender))
+                },
+                sending: sending.map { producer in
+                    { sender in try await producer(Sender(sender)) }
+                }
+            )
         }
     }
 
@@ -166,7 +202,7 @@ extension WebSocket {
 
         /// Process incoming frames while the route is busy. Defaults to `false`.
         ///
-        /// By default, awaiting each reply in a `for try await` loop preserves request/reply order.
+        /// By default, awaiting each reply in `forEachMessage` preserves request/reply order.
         /// Between reads, Ping and Close wait until the route reads again or starts closing.
         ///
         /// Set `configuration.readAhead = true` for send-only routes or to handle control frames between

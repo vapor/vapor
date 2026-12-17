@@ -646,12 +646,12 @@ struct ServerTLSTests {
             app.on(.connect, "deny") { _ in Response(status: .forbidden) }
             var config = WebSocket.Configuration()
             config.allowedOrigins = ["https://chat.example.com"]
-            app.grouped(WebSocketTests.RequireSession()).webSocket("session", configuration: config) { _, ws in
-                for try await message in ws.messages { try await ws.send(message) }
+            app.grouped(WebSocketTests.RequireSession()).webSocket("session", configuration: config) { _, input, output in
+                try await input.forEachMessage { message in try await output.send(message) }
             }
-            app.webSocket("ws") { request, ws in
+            app.webSocket("ws") { request, input, output in
                 #expect(request.method == .connect)
-                for try await message in ws.messages { try await ws.send(message) }
+                try await input.forEachMessage { message in try await output.send(message) }
             }
             try await withRunningServer(app) { port in
                 let ca = try #require(Bundle.module.url(forResource: "http3-cacert", withExtension: "pem")).path()

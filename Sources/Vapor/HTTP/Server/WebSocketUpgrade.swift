@@ -25,6 +25,6 @@ struct WebSocketUpgrade: Sendable {
     let handshake: WebSocketHandshake
     var subprotocol: String?
     var configuration: NIOHTTPServer.WebSocketConfiguration
-    var onUpgrade: @Sendable (NIOHTTPServer.WebSocketInbound, NIOHTTPServer.WebSocketOutbound) async throws -> Void
+    var onUpgrade: @Sendable (consuming NIOHTTPServer.WebSocketInbound, consuming NIOHTTPServer.WebSocketOutbound) async throws -> Void
 }
 #endif
