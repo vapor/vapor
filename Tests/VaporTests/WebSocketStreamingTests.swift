@@ -45,6 +45,33 @@ struct WebSocketStreamingTests {
         }
     }
 
+    @Test("A pull can hand an empty message's remaining reader to a traversal")
+    func pullThenTraverse() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("pull") { _, input, output in
+                guard let first = try await input.receive() else {
+                    Issue.record("Empty text was mistaken for Close")
+                    return
+                }
+                #expect(first.message == .text(""))
+                try await output.send(first.message)
+                let close = try await first.remaining().forEachMessage { try await output.send($0) }
+                #expect(close.code?.rawValue == 1000)
+            }
+            try await withRunningServer(app) { port in
+                try await TestWebSocketClient.withWebSocket(port: port, path: "/pull") { peer in
+                    try await peer.send(text: "")
+                    try await peer.send(text: "second")
+                    let replies = [try await peer.next(), try await peer.next()]
+                    #expect(replies == [.text(""), .text("second")])
+                    try await peer.close()
+                    let end = try await peer.next()
+                    #expect(end == .close(code: 1000))
+                }
+            }
+        }
+    }
+
     @Test("Single reader and explicit local Close")
     func echo() async throws {
         try await withApp(configReader: testConfigReader) { app in

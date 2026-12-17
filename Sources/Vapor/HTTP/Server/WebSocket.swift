@@ -119,9 +119,9 @@ public enum WebSocket {
         /// Read one message. At end of stream there is no reader to reuse.
         @_lifetime(copy self)
         public consuming func receive() async throws -> Received? {
-            var value: NIOHTTPServer.WebSocketMessage?
-            guard let next = try await self.inbound.receive(into: &value), let value else { return nil }
-            return Received(message: Message(value), remaining: Input(next))
+            guard let received = try await self.inbound.receive() else { return nil }
+            let message = Message(received.message)
+            return Received(message: message, remaining: Input(received.remaining()))
         }
 
         /// Run one receiving child alongside independent senders. The first child to finish
