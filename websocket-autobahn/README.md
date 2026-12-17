@@ -1,12 +1,26 @@
 # WebSocket conformance with Autobahn
 
-Run the core checks from the Vapor repository root.
+SwiftPM fetches [Swift HTTP Server’s `websocket-spike` branch](https://github.com/swift-server/swift-http-server/tree/websocket-spike) automatically. You only need the Vapor checkout and Swift 6.4 to try the examples.
+
+## Try the examples
+
+From the Vapor repository root, start Development with the default traits.
+
+```sh
+swift run Development --hostname 127.0.0.1 --port 8080
+```
+
+Connect with a WebSocket client to `ws://127.0.0.1:8080/ws`. After the greeting, send `hello` to receive `olleh`, then send `close` to end the session. For chat, open two connections to `ws://127.0.0.1:8080/chat`. Once both receive `ready`, send a message from either connection and look for it on both.
+
+## Run Autobahn
+
+With Docker running, run the core checks from the Vapor repository root. The CLI starts its own Development server.
 
 ```sh
 swift run --package-path websocket-autobahn autobahn
 ```
 
-The CLI is a standalone Swift package. It uses Swift Argument Parser for options and Swift Subprocess to build and run Development and control Docker. The [Autobahn Testsuite](https://github.com/crossbario/autobahn-testsuite) runs inside its own image. You need Swift 6.4 and a local Docker daemon. You don't need Python on the host. This spike uses a local `swift-http-server` checkout on `websocket-spike`. Adjust the path in Vapor's `Package.swift` if your checkout lives elsewhere.
+The CLI is a standalone Swift package. It uses Swift Argument Parser for options and Swift Subprocess to build and run Development and control Docker. The [Autobahn Testsuite](https://github.com/crossbario/autobahn-testsuite) runs inside its own image. You need Swift 6.4 and a local Docker daemon. You don't need Python on the host.
 
 The image is pinned to Autobahn 25.10.1 for Linux amd64. Enable amd64 emulation in Docker Desktop on Apple Silicon. On macOS the client uses `host.docker.internal`. On Linux run the CLI directly on the Docker host so the client can use host networking.
 

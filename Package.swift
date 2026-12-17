@@ -107,9 +107,10 @@ let package = Package(
         // Swift syntax parsing and generation
         .package(url: "https://github.com/swiftlang/swift-syntax.git", from: "602.0.0"),
 
-        // The local server spike exports HTTPServerWebSockets as a separate product.
+        // The server spike exports HTTPServerWebSockets as a separate product.
         .package(
-            path: "/Users/timc/Developer/Swiftlang/swift-http-server",
+            url: "https://github.com/swift-server/swift-http-server.git",
+            branch: "websocket-spike",
             traits: [.defaults, .trait(name: "HTTP3", condition: .when(traits: ["UnstableHTTP3"]))]
         ),
 
