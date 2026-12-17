@@ -123,6 +123,35 @@ struct WebSocketTests {
         }
     }
 
+    @Test("A completed closing handshake ends the connection while the route is busy", .timeLimit(.minutes(1)))
+    func closeWhileRouteIsBusy() async throws {
+        let (hold, release) = AsyncStream.makeStream(of: Void.self)
+        let (finished, result) = AsyncStream.makeStream(of: Bool.self)
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("busy", configuration: .init(closeTimeout: .milliseconds(500))) { _, ws in
+                defer { result.finish() }
+                try await ws.close()
+                for await _ in hold {}
+                result.yield(!Task.isCancelled)
+            }
+
+            try await withRunningServer(app) { port in
+                defer { release.finish() }
+                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/busy") { socket in
+                    let close = try await socket.next()
+                    try await socket.close()
+                    return [close, try await socket.next()]
+                }
+                #expect(events == [.close(code: 1000), nil])
+                // Stay busy beyond the handshake deadline. Neither the timer nor local EOF should cancel the route.
+                try await Task.sleep(for: .milliseconds(650))
+                release.finish()
+                let completed = await finished.first { _ in true }
+                #expect(completed == true, "Closing the connection should not cancel a successful route")
+            }
+        }
+    }
+
     @Test("A route that throws closes the WebSocket with an internal error")
     func testThrowingRouteClosesWithInternalError() async throws {
         struct Failure: Error {}

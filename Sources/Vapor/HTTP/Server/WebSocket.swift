@@ -64,8 +64,9 @@ public struct WebSocket: Sendable {
 
     /// Starts closing the WebSocket.
     ///
-    /// Nothing more can be sent afterwards. A route does not have to call this: returning from its closure closes
-    /// the WebSocket normally. Call it to close with a particular code, or to close before the closure returns.
+    /// Once closing starts, further application sends fail. Returning from the route starts a normal Close
+    /// if needed. As soon as both Close frames have been exchanged, the server ends the connection or stream
+    /// even if the route is still running.
     public func close(code: CloseCode = .normalClosure, reason: String = "") async throws {
         try await self.outbound.close(code: .init(rawValue: code.rawValue), reason: reason)
     }
@@ -151,7 +152,8 @@ extension WebSocket {
         #endif
 
         /// Time to complete the WebSocket closing handshake from the first queued Close.
-        /// Transport teardown has a separate budget of the same duration.
+        /// Transport teardown has a separate budget of the same duration, starting when the
+        /// local Close has been written and a valid peer Close has arrived, in either order.
         public var closeTimeout: Duration
 
         public init(
