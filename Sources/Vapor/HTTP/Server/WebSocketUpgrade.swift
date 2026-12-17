@@ -20,7 +20,7 @@ final class WebSocketHandshake: Sendable {
 ///
 /// The response it rides on is the handshake response itself, so it travels back through the middleware chain like
 /// any other response and middleware can still add fields to it. The server handler switches the exchange over to a
-/// WebSocket only once the chain has returned, instead of sending a body.
+/// WebSocket when middleware forwards the handshake to the HTTP handler.
 struct WebSocketUpgrade: Sendable {
     let handshake: WebSocketHandshake
     var subprotocol: String?

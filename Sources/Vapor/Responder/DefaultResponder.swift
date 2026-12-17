@@ -48,6 +48,16 @@ package struct DefaultResponder: Responder {
 
     // See `Responder.respond(to:)`
     package func respond(to request: Request) async throws -> Response {
+        let (responder, routedRequest) = self.resolve(request)
+        return try await responder.respond(to: routedRequest)
+    }
+
+    package func respond(to request: Request, sendResponse: (Response) async throws -> Void) async throws {
+        let (responder, routedRequest) = self.resolve(request)
+        try await responder.respond(to: routedRequest, sendResponse: sendResponse)
+    }
+
+    private func resolve(_ request: Request) -> (any Responder, Request) {
         var parameters = Parameters()
         guard
             let cachedRoute = self.getRoute(
@@ -56,11 +66,9 @@ package struct DefaultResponder: Responder {
                 parameters: &parameters
             )
         else {
-            return try await self.notFoundResponder.respond(to: request)
+            return (self.notFoundResponder, request)
         }
-        return try await cachedRoute.responder.respond(
-            to: Request(request, route: cachedRoute.route, parameters: parameters)
-        )
+        return (cachedRoute.responder, Request(request, route: cachedRoute.route, parameters: parameters))
     }
 
     /// Gets a `Route` from the underlying `TrieRouter`.

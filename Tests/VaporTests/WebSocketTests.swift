@@ -747,11 +747,14 @@ struct WebSocketTests {
     }
 
     #if UnstableHTTP3
-    @Test("Extended CONNECT strips connection-specific middleware fields", .timeLimit(.minutes(1)))
-    func extendedConnectMiddlewareFields() async throws {
+    @Test("Extended CONNECT filters middleware fields and honours a response body veto", .timeLimit(.minutes(1)), arguments: [true, false])
+    func extendedConnectMiddlewareFields(veto: Bool) async throws {
         struct Stamp: Middleware {
+            let veto: Bool
+
             func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
                 var response = try await next.respond(to: request)
+                if self.veto { response.body = .init(string: "not an upgrade") }
                 response.headers[.keepAlive] = "timeout=5"
                 response.headers[.init("Proxy-Connection")!] = "keep-alive"
                 response.headers[.te] = "trailers"
@@ -767,7 +770,8 @@ struct WebSocketTests {
             )
             app.serverConfiguration.httpVersions = [.http3]
             app.serverConfiguration.enableWebSocketConnect = true
-            app.grouped(Stamp()).webSocket("ws") { _, input, _ in
+            app.grouped(Stamp(veto: veto)).webSocket("ws") { _, input, _ in
+                if veto { Issue.record("A middleware response body must prevent the switch") }
                 _ = try await input.forEachMessage { _ in }
             }
             try await withRunningServer(app) { port in
@@ -782,6 +786,11 @@ struct WebSocketTests {
                     var response = inbound.makeAsyncIterator()
                     guard case .head(let head) = try await response.next() else {
                         Issue.record("Missing WebSocket handshake response")
+                        return
+                    }
+                    if veto {
+                        #expect(head.status == .notFound)
+                        try await outbound.write(.end(nil))
                         return
                     }
                     try #require(head.status == .ok)

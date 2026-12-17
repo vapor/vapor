@@ -9,6 +9,27 @@ public protocol Middleware: Sendable {
     ///     - next: Next `Responder` in the chain, potentially another middleware or the main router.
     /// - returns: An asynchronous `Response`.
     func respond(to request: Request, chainingTo next: any Responder) async throws -> Response
+
+    /// Wrap the entire exchange, including a streaming body or protocol switch. Pass the
+    /// callback to the next responder, or await it once with a short-circuit response.
+    /// A middleware that returns a Response ends its own resource scope before delivery
+    /// and uses the value-returning path for downstream middleware.
+    func respond(
+        to request: Request,
+        chainingTo next: any Responder,
+        sendResponse: (Response) async throws -> Void
+    ) async throws
+}
+
+extension Middleware {
+    /// Compatibility only. Legacy middleware returns before a stream or upgrade runs.
+    public func respond(
+        to request: Request,
+        chainingTo next: any Responder,
+        sendResponse: (Response) async throws -> Void
+    ) async throws {
+        try await sendResponse(self.respond(to: request, chainingTo: next))
+    }
 }
 
 extension Array where Element == any Middleware {
@@ -40,5 +61,9 @@ private struct HTTPMiddlewareResponder: Responder {
     /// - returns: An asynchronous `Response`.
     func respond(to request: Request) async throws -> Response {
         try await self.middleware.respond(to: request, chainingTo: self.responder)
+    }
+
+    func respond(to request: Request, sendResponse: (Response) async throws -> Void) async throws {
+        try await self.middleware.respond(to: request, chainingTo: self.responder, sendResponse: sendResponse)
     }
 }

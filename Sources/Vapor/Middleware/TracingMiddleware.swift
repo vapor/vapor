@@ -17,6 +17,18 @@ public final class TracingMiddleware: Middleware {
     }
 
     public func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+        try await self.trace(request) { try await next.respond(to: request) }
+    }
+
+    public func respond(
+        to request: Request,
+        chainingTo next: any Responder,
+        sendResponse: (Response) async throws -> Void
+    ) async throws {
+        _ = try await self.trace(request) { try await next.forwardResponse(to: request, using: sendResponse) }
+    }
+
+    private func trace(_ request: Request, operation: () async throws -> Response) async throws -> Response {
         var parentContext = ServiceContext.current ?? ServiceContext.topLevel
         InstrumentationSystem.instrument.extract(request.headers, into: &parentContext, using: HTTPHeadersExtractor())
 
@@ -63,7 +75,7 @@ public final class TracingMiddleware: Middleware {
                 // Custom defined
                 setCustomAttributes(&attributes, request)
             }
-            let response = try await next.respond(to: request)
+            let response = try await operation()
 
             span.updateAttributes { attributes in
                 // Conditionally required

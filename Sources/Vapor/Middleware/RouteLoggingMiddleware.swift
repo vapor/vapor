@@ -16,6 +16,20 @@ public final class RouteLoggingMiddleware: Middleware {
     }
 
     public func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+        self.log(request)
+        return try await next.respond(to: request)
+    }
+
+    public func respond(
+        to request: Request,
+        chainingTo next: any Responder,
+        sendResponse: (Response) async throws -> Void
+    ) async throws {
+        self.log(request)
+        try await next.respond(to: request, sendResponse: sendResponse)
+    }
+
+    private func log(_ request: Request) {
         Logger.current.log(
             level: self.logLevel,
             "Request",
@@ -23,6 +37,5 @@ public final class RouteLoggingMiddleware: Middleware {
                 "method": "\(request.method)",
                 "path": "\(request.url.path.removingPercentEncoding ?? request.url.path)",
             ])
-        return try await next.respond(to: request)
     }
 }
