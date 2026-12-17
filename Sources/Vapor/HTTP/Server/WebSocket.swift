@@ -49,6 +49,8 @@ public enum WebSocket {
 
         public borrowing func send(_ message: Message) async throws { try await self.sender.send(message.serverMessage) }
         public borrowing func send(_ text: String) async throws { try await self.sender.send(text) }
+        /// Send UTF-8 bytes as text. Invalid input throws before writing any frame.
+        public borrowing func send(text bytes: some Collection<UInt8>) async throws { try await self.sender.send(text: bytes) }
         public borrowing func send(_ bytes: some Collection<UInt8>) async throws { try await self.sender.send(bytes) }
         public borrowing func ping() async throws { try await self.sender.ping() }
     }
@@ -67,6 +69,8 @@ public enum WebSocket {
 
         public borrowing func send(_ message: Message) async throws { try await self.outbound.send(message.serverMessage) }
         public borrowing func send(_ text: String) async throws { try await self.outbound.send(text) }
+        /// Send UTF-8 bytes as text. Invalid input throws before writing any frame.
+        public borrowing func send(text bytes: some Collection<UInt8>) async throws { try await self.outbound.send(text: bytes) }
         public borrowing func send(_ bytes: some Collection<UInt8>) async throws { try await self.outbound.send(bytes) }
         public borrowing func ping() async throws { try await self.outbound.ping() }
 

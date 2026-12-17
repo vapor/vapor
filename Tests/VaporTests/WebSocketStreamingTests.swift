@@ -6,6 +6,29 @@ import VaporTesting
 
 @Suite(.timeLimit(.minutes(1)))
 struct WebSocketStreamingTests {
+    @Test("The output and a sending child can both send UTF-8 text bytes")
+    func textBytes() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("bytes") { _, input, output in
+                try await output.send(text: [0xC3, 0xA9])
+                try await input.run(
+                    with: output,
+                    receiving: { messages, _ in
+                        try await messages.forEachMessage { _ in }
+                    },
+                    sending: { sender in try await sender.send(text: "hello".utf8) }
+                )
+            }
+            try await withRunningServer(app) { port in
+                try await TestWebSocketClient.withWebSocket(port: port, path: "/bytes") { peer in
+                    let replies = [try await peer.next(), try await peer.next(), try await peer.next()]
+                    #expect(replies == [.text("é"), .text("hello"), .close(code: 1000)])
+                    try await peer.close()
+                }
+            }
+        }
+    }
+
     @Test("Single reader and explicit local Close")
     func echo() async throws {
         try await withApp(configReader: testConfigReader) { app in
