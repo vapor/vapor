@@ -62,7 +62,7 @@ func routes(_ app: Application) async throws {
 
     #if WebSockets
     // Open /chat twice. Each participant receives "ready" followed by messages from the room.
-    registerChat(app)
+    try registerChat(app)
 
     // Autobahn expects an exact echo, including empty messages and the text "close".
     // Its largest message needs 16 MiB plus a 10-byte server frame header on the way back.
@@ -71,7 +71,7 @@ func routes(_ app: Application) async throws {
     #if Compression
     autobahn.perMessageDeflate = true
     #endif
-    app.webSocket("autobahn", "echo", configuration: autobahn) { _, input, output in
+    try app.webSocket("autobahn", "echo", configuration: autobahn) { _, input, output in
         try await input.forEachMessage { message in
             try await output.send(message)
         }

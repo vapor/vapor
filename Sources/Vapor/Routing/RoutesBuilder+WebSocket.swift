@@ -25,15 +25,16 @@ extension RoutesBuilder {
     ///   - subprotocols: The subprotocols this route speaks, in no particular order.
     ///   - configuration: Limits and timings for the WebSocket.
     ///   - onUpgrade: The closure that uses the WebSocket.
+    /// - Throws: An invalid configuration is rejected before either route is installed.
     /// - Returns: The route that was added.
     @discardableResult
     public func webSocket(
         _ path: PathComponent...,
         subprotocols: [String] = [],
-        configuration: WebSocket.Configuration = .init(),
+        configuration: WebSocket.Configuration,
         onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
-    ) -> Route {
-        self.webSocket(path, subprotocols: subprotocols, configuration: configuration, onUpgrade: onUpgrade)
+    ) throws -> Route {
+        try self.webSocket(path, subprotocols: subprotocols, configuration: configuration, onUpgrade: onUpgrade)
     }
 
     /// Adds a route that opens a WebSocket.
@@ -43,12 +44,43 @@ extension RoutesBuilder {
     ///   - subprotocols: The subprotocols this route speaks, in no particular order.
     ///   - configuration: Limits and timings for the WebSocket.
     ///   - onUpgrade: The closure that uses the WebSocket.
+    /// - Throws: An invalid configuration is rejected before either route is installed.
     /// - Returns: The route that was added.
     @discardableResult
     public func webSocket(
         _ path: [PathComponent],
         subprotocols: [String] = [],
-        configuration: WebSocket.Configuration = .init(),
+        configuration: WebSocket.Configuration,
+        onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
+    ) throws -> Route {
+        try configuration.validate()
+        return self.registerWebSocket(path, subprotocols: subprotocols, configuration: configuration, onUpgrade: onUpgrade)
+    }
+
+    /// Register both methods with the built-in defaults.
+    @discardableResult
+    public func webSocket(
+        _ path: PathComponent...,
+        subprotocols: [String] = [],
+        onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
+    ) -> Route {
+        self.webSocket(path, subprotocols: subprotocols, onUpgrade: onUpgrade)
+    }
+
+    /// Register an array path with the built-in defaults.
+    @discardableResult
+    public func webSocket(
+        _ path: [PathComponent],
+        subprotocols: [String] = [],
+        onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
+    ) -> Route {
+        self.registerWebSocket(path, subprotocols: subprotocols, configuration: .init(), onUpgrade: onUpgrade)
+    }
+
+    private func registerWebSocket(
+        _ path: [PathComponent],
+        subprotocols: [String],
+        configuration: WebSocket.Configuration,
         onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
     ) -> Route {
         // Keep CONNECT visible to middleware and out of ordinary GET routes.

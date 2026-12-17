@@ -94,10 +94,10 @@ package actor ChatRoom {
     }
 }
 
-package func registerChat(_ app: Application, room: ChatRoom = ChatRoom()) {
+package func registerChat(_ app: Application, room: ChatRoom = ChatRoom()) throws {
     var settings = WebSocket.Configuration(maxMessageSize: 4096)
     settings.writeTimeout = .seconds(5)
-    app.webSocket("chat", configuration: settings) { _, input, output in
+    try app.webSocket("chat", configuration: settings) { _, input, output in
         try await input.run(
             with: output,
             receiving: { messages, _ in

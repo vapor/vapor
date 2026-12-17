@@ -10,7 +10,7 @@ struct WebSocketChatTests {
     func broadcast() async throws {
         try await withApp(configReader: testConfigReader) { app in
             let room = ChatRoom()
-            registerChat(app, room: room)
+            try registerChat(app, room: room)
             try await withRunningServer(app) { port in
                 try await TestWebSocketClient.withWebSocket(port: port, path: "/chat") { alice in
                     let ready = try await alice.next()

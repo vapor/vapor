@@ -6,6 +6,22 @@ import VaporTesting
 
 @Suite(.timeLimit(.minutes(1)))
 struct WebSocketStreamingTests {
+    @Test("Invalid limits throw during registration and install neither GET nor CONNECT")
+    func invalidSettings() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            let before = app.routes.all.count
+            var config = WebSocket.Configuration()
+            config.maxInboundBufferSize = config.maxMessageSize - 1
+            do {
+                try app.webSocket("invalid", configuration: config) { _, _, _ in }
+                Issue.record("An invalid route was registered")
+            } catch {
+                #expect(String(describing: error).contains("maxInboundBufferSize"))
+            }
+            #expect(app.routes.all.count == before)
+        }
+    }
+
     @Test("The output and a sending child can both send UTF-8 text bytes")
     func textBytes() async throws {
         try await withApp(configReader: testConfigReader) { app in

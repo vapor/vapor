@@ -3,6 +3,30 @@ import HTTPTypes
 import NIOHTTPServer
 import HTTPServerWebSockets
 
+extension WebSocket.Configuration {
+    /// Check all local limits and deadlines before accepting requests.
+    public func validate() throws {
+        try self.serverSettings.validate()
+    }
+
+    fileprivate var serverSettings: NIOHTTPServer.WebSocketConfiguration {
+        var settings = NIOHTTPServer.WebSocketConfiguration(
+            maxMessageSize: self.maxMessageSize,
+            maxOutboundBufferSize: self.maxOutboundBufferSize,
+            closeTimeout: self.closeTimeout
+        )
+        settings.maxInboundBufferSize = self.maxInboundBufferSize
+        settings.readIdleTimeout = self.readIdleTimeout
+        settings.pingInterval = self.pingInterval
+        settings.pongTimeout = self.pongTimeout
+        settings.writeTimeout = self.writeTimeout
+        #if Compression
+        if self.perMessageDeflate { settings.perMessageDeflate = .vapor }
+        #endif
+        return settings
+    }
+}
+
 extension Request {
     /// Upgrades this request to a WebSocket.
     ///
@@ -38,6 +62,8 @@ extension Request {
         configuration: WebSocket.Configuration = .init(),
         onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
     ) throws -> Response {
+        let settings = configuration.serverSettings
+        try settings.validate()
         guard let identity = self.webSocketHandshake else {
             if self.version.major >= 2 {
                 if self.method == .connect, let version = self.headers[.secWebSocketVersion], version != "13" {
@@ -61,19 +87,6 @@ extension Request {
         }
         let handshake = identity.request
         let subprotocol = handshake.subprotocols.first { subprotocols.contains($0) }
-        var settings = NIOHTTPServer.WebSocketConfiguration(
-            maxMessageSize: configuration.maxMessageSize,
-            maxOutboundBufferSize: configuration.maxOutboundBufferSize,
-            closeTimeout: configuration.closeTimeout
-        )
-        settings.maxInboundBufferSize = configuration.maxInboundBufferSize
-        settings.readIdleTimeout = configuration.readIdleTimeout
-        settings.pingInterval = configuration.pingInterval
-        settings.pongTimeout = configuration.pongTimeout
-        settings.writeTimeout = configuration.writeTimeout
-        #if Compression
-        if configuration.perMessageDeflate { settings.perMessageDeflate = .vapor }
-        #endif
         let head = handshake.response(subprotocol: subprotocol, configuration: settings)
 
         // Built without touching the content headers: a handshake response has no body to describe.
