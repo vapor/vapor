@@ -646,7 +646,7 @@ struct ServerTLSTests {
             app.on(.connect, "deny") { _ in Response(status: .forbidden) }
             var config = WebSocket.Configuration()
             config.allowedOrigins = ["https://chat.example.com"]
-            app.grouped(WebSocketTests.RequireSession()).webSocket("session", configuration: config) { _, input, output in
+            try app.grouped(WebSocketTests.RequireSession()).webSocket("session", configuration: config) { _, input, output in
                 try await input.forEachMessage { message in try await output.send(message) }
             }
             app.webSocket("ws") { request, input, output in
