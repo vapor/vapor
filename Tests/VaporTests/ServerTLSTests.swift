@@ -644,15 +644,22 @@ struct ServerTLSTests {
             }
             app.on(.connect, "ordinary") { _ in "plain success" }
             app.on(.connect, "deny") { _ in Response(status: .forbidden) }
+            var config = WebSocket.Configuration()
+            config.allowedOrigins = ["https://chat.example.com"]
+            app.grouped(WebSocketTests.RequireSession()).webSocket("session", configuration: config) { _, ws in
+                for try await message in ws.messages { try await ws.send(message) }
+            }
             app.webSocket("ws") { request, ws in
                 #expect(request.method == .connect)
                 for try await message in ws.messages { try await ws.send(message) }
             }
             try await withRunningServer(app) { port in
                 let ca = try #require(Bundle.module.url(forResource: "http3-cacert", withExtension: "pem")).path()
-                for (path, version, status) in [
-                    ("/hello", "13", 404), ("/ordinary", "13", 404), ("/deny", "13", 403),
-                    ("/ws", "12", 400), ("/ws", "13", 200),
+                for (path, version, origin, status) in [
+                    ("/hello", "13", nil, 404), ("/ordinary", "13", nil, 404), ("/deny", "13", nil, 403),
+                    ("/ws", "12", nil, 400), ("/ws", "13", nil, 200),
+                    ("/session", "13", "https://other.example.com", 403),
+                    ("/session", "13", "https://chat.example.com", 200),
                 ] {
                     try await withTestHTTP3Client(
                         ipAddress: "127.0.0.1", port: port, trustRootsPEMPath: ca, requireExtendedConnect: true
@@ -660,6 +667,10 @@ struct ServerTLSTests {
                         var request = HTTPTypes.HTTPRequest(method: .connect, scheme: "https", authority: "localhost", path: path)
                         request.extendedConnectProtocol = "websocket"
                         request.headerFields[.secWebSocketVersion] = version
+                        if let origin {
+                            request.headerFields[.cookie] = "session=valid"
+                            request.headerFields[.origin] = origin
+                        }
                         try await outbound.write(.head(request))
                         var response = inbound.makeAsyncIterator()
                         guard case .head(let head) = try await response.next() else {

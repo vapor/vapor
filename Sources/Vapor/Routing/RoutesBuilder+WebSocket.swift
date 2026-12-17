@@ -17,6 +17,9 @@ extension RoutesBuilder {
     /// middleware see the original HTTP method. For manual acceptance, register each
     /// method you support and call Request.webSocket from the handler.
     ///
+    /// For cookie-authenticated routes, set `configuration.allowedOrigins` to the browser
+    /// origins you trust. Without an explicit policy any origin can request an upgrade.
+    ///
     /// - Parameters:
     ///   - path: Path components separated by commas.
     ///   - subprotocols: The subprotocols this route speaks, in no particular order.

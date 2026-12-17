@@ -8,9 +8,11 @@ import HTTPServerWebSockets
 /// can build the response that accepts it without knowing which HTTP version the handshake arrived on.
 final class WebSocketHandshake: Sendable {
     let request: NIOHTTPServer.WebSocketUpgradeRequest
+    let origin: String?
 
-    init(request: NIOHTTPServer.WebSocketUpgradeRequest) {
+    init(request: NIOHTTPServer.WebSocketUpgradeRequest, origins: [String]) {
         self.request = request
+        self.origin = origins.count == 1 ? origins.first : nil
     }
 }
 

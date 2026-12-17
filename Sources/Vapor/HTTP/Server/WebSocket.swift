@@ -130,8 +130,17 @@ extension WebSocket {
         public static let internalError: Self = 1011
     }
 
-    /// Limits and timings for a WebSocket.
+    /// Handshake policy, limits and timings for a WebSocket.
     public struct Configuration: Sendable {
+        /// Exact browser origins allowed to open this route, including scheme and any non-default port.
+        ///
+        /// Set this for cookie-authenticated routes, for example
+        /// `configuration.allowedOrigins = ["https://chat.example.com"]`. A missing, repeated, null or
+        /// unlisted Origin then receives HTTP 403 before the switch. An empty set denies all origins.
+        /// The default (`nil`) performs no origin check, which also allows clients that omit Origin.
+        /// Non-browser clients can set their own Origin, so authenticate the user separately.
+        public var allowedOrigins: Set<String>?
+
         /// The largest message accepted from the client, in bytes.
         public var maxMessageSize: Int
 

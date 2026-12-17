@@ -17,6 +17,49 @@ import NIOHTTPTypes
 
 @Suite("WebSocket Tests")
 struct WebSocketTests {
+    struct RequireSession: Middleware {
+        func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+            guard request.cookies["session"]?.string == "valid" else { throw Abort(.unauthorized) }
+            return try await next.respond(to: request)
+        }
+    }
+
+    @Test("Cookie-authenticated WebSockets check the exact browser origin before switching", .timeLimit(.minutes(1)))
+    func allowedOrigins() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            var config = WebSocket.Configuration()
+            config.allowedOrigins = ["https://chat.example.com"]
+            app.grouped(RequireSession()).webSocket("session", configuration: config) { _, ws in
+                try await ws.send("accepted")
+            }
+            try await withRunningServer(app) { port in
+                for origins in [
+                    [], ["null"], ["https://other.example.com"], ["http://chat.example.com"],
+                    ["https://chat.example.com:8443"], ["https://chat.example.com", "https://chat.example.com"],
+                ] {
+                    var headers: HTTPHeaders = ["Cookie": "session=valid"]
+                    for origin in origins { headers.add(name: "Origin", value: origin) }
+                    do {
+                        try await TestWebSocketClient.withWebSocket(port: port, path: "/session", headers: headers) { _ in
+                            _ = Issue.record("Unexpected upgrade with origins \(origins)")
+                        }
+                    } catch let refusal as TestWebSocketClient.UpgradeRefused {
+                        #expect(refusal.status == .forbidden)
+                    }
+                }
+                try await TestWebSocketClient.withWebSocket(
+                    port: port,
+                    path: "/session",
+                    headers: ["Cookie": "session=valid", "Origin": "https://chat.example.com"]
+                ) { socket in
+                    let reply = try await socket.next()
+                    #expect(reply == .text("accepted"))
+                    try await socket.close()
+                }
+            }
+        }
+    }
+
     // MARK: Ported from Vapor 4
 
     @Test("Test WebSocket Client")

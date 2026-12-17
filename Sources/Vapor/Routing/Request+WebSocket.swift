@@ -29,9 +29,10 @@ extension Request {
     /// - Parameters:
     ///   - subprotocols: The subprotocols this route speaks. The first one the client offered that is in this list
     ///     is agreed, and reported as ``WebSocket/subprotocol``.
-    ///   - configuration: Limits and timings for the WebSocket.
+    ///   - configuration: Set `allowedOrigins` for routes that use cookies for authentication.
     ///   - onUpgrade: The closure that uses the WebSocket.
     /// - Throws: An invalid handshake produces 426 on HTTP/1 or 400 on HTTP/2 and HTTP/3.
+    ///   An origin rejected by the route's policy produces 403.
     public func webSocket(
         subprotocols: [String] = [],
         configuration: WebSocket.Configuration = .init(),
@@ -52,6 +53,12 @@ extension Request {
             )
         }
 
+        if let allowed = configuration.allowedOrigins {
+            // Check the original offer, even if middleware has since rewritten the request headers.
+            guard let origin = identity.origin, origin != "null", allowed.contains(origin) else {
+                throw Abort(.forbidden, reason: "WebSocket origin not allowed")
+            }
+        }
         let handshake = identity.request
         let subprotocol = handshake.subprotocols.first { subprotocols.contains($0) }
         var settings = NIOHTTPServer.WebSocketConfiguration(

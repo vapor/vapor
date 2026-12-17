@@ -67,7 +67,7 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
         let webSocketHandshake =
             acceptsOffer
             ? NIOHTTPServer.WebSocketUpgradeRequest(request, httpVersion: requestContext.httpVersion)
-                .map { WebSocketHandshake(request: $0) }
+                .map { WebSocketHandshake(request: $0, origins: request.headerFields[values: .origin]) }
             : nil
         #endif
         let requestID = request.headerFields[.xRequestId] ?? UUID().uuidString
