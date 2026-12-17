@@ -24,13 +24,8 @@ package struct DefaultResponder: Responder {
             isCaseInsensitive: routes.caseInsensitive
         )
         var routerBuilder = TrieRouterBuilder(CachedRoute.self, config: config)
-        var registeredMethods: [HTTPRequest.Method] = []
 
         for route in routes.all {
-            if !registeredMethods.contains(route.method) {
-                registeredMethods.append(route.method)
-            }
-
             // Make a copy of the route to cache middleware chaining.
             let cached = CachedRoute(
                 route: route,
@@ -49,10 +44,16 @@ package struct DefaultResponder: Responder {
         }
         let router = routerBuilder.build()
         self.router = router
-        let unmatchedResponder: any Responder =
-            routes.methodNotAllowed
-            ? UnmatchedRouteResponder(router: router, registeredMethods: registeredMethods)
-            : NotFoundResponder()
+        let unmatchedResponder: any Responder
+        if routes.methodNotAllowed {
+            var registeredMethods: [HTTPRequest.Method] = []
+            for route in routes.all where !registeredMethods.contains(route.method) {
+                registeredMethods.append(route.method)
+            }
+            unmatchedResponder = UnmatchedRouteResponder(router: router, registeredMethods: registeredMethods)
+        } else {
+            unmatchedResponder = NotFoundResponder()
+        }
         self.notFoundResponder = middleware.makeResponder(chainingTo: unmatchedResponder)
     }
 
