@@ -132,27 +132,43 @@ extension RoutesBuilder {
         }
     }
 
+    /// Registers `closure` for `method` at `path`.
+    ///
+    /// The returned route is the one handed to this builder; the builders it passes through may
+    /// add to it, so `Application/routes` holds the route as registered.
+    ///
+    /// - Parameters:
+    ///   - maxBodySize: The largest request body the route accepts, or `nil` for the default.
+    ///   - routeDescription: What the route does, shown in the route listing.
+    ///   - info: What else is known about the route, see ``RouteInfo``.
     @discardableResult
     public func on(
         _ method: HTTPRequest.Method,
         _ path: PathComponent...,
         maxBodySize: ByteCount? = nil,
         routeDescription: String? = nil,
+        info: RouteInfo = RouteInfo(),
         use closure: @Sendable @escaping (Request) async throws -> some ResponseEncodable
     ) -> Route {
-        self.on(
-            method, path, maxBodySize: maxBodySize, routeDescription: routeDescription,
-            use: { request in
-                try await closure(request)
-            })
+        self.on(method, path, maxBodySize: maxBodySize, routeDescription: routeDescription, info: info, use: closure)
     }
 
+    /// Registers `closure` for `method` at `path`.
+    ///
+    /// The returned route is the one handed to this builder; the builders it passes through may
+    /// add to it, so `Application/routes` holds the route as registered.
+    ///
+    /// - Parameters:
+    ///   - maxBodySize: The largest request body the route accepts, or `nil` for the default.
+    ///   - routeDescription: What the route does, shown in the route listing.
+    ///   - info: What else is known about the route, see ``RouteInfo``.
     @discardableResult
     public func on(
         _ method: HTTPRequest.Method,
         _ path: [PathComponent],
         maxBodySize: ByteCount? = nil,
         routeDescription: String? = nil,
+        info: RouteInfo = RouteInfo(),
         use closure: @Sendable @escaping (Request) async throws -> some ResponseEncodable
     ) -> Route {
         let responder = BasicResponder { request in
@@ -167,10 +183,18 @@ extension RoutesBuilder {
             path: path,
             responder: responder,
             requestType: Request.self,
-            responseType: Response.self,
-            routeDescription: routeDescription
+            responseType: handlerResponseType(of: closure),
+            routeDescription: routeDescription,
+            info: info
         )
         self.add(route)
         return route
+    }
+
+    /// The handler's return type, which `some ResponseEncodable` can't name directly.
+    private func handlerResponseType<R: ResponseEncodable>(
+        of _: @Sendable (Request) async throws -> R
+    ) -> Any.Type {
+        R.self
     }
 }
