@@ -215,6 +215,31 @@ struct WebSocketTests {
         }
     }
 
+    @Test("WebSocket activity renews the idle deadline while a completed write expires harmlessly", .timeLimit(.minutes(1)))
+    func activeDeadlines() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            var config = WebSocket.Configuration()
+            config.idleTimeout = .milliseconds(500)
+            config.writeTimeout = .milliseconds(100)
+            app.webSocket("idle", configuration: config) { _, ws in
+                for try await message in ws.messages { try await ws.send(message) }
+            }
+            try await withRunningServer(app) { port in
+                try await TestWebSocketClient.withWebSocket(port: port, path: "/idle") { socket in
+                    // The exchange lasts longer than either deadline. Each completed echo extends its life.
+                    for index in 0..<4 {
+                        try await socket.send(text: String(index))
+                        let echo = try await socket.next()
+                        #expect(echo == .text(String(index)))
+                        try await Task.sleep(for: .milliseconds(200))
+                    }
+                    let end = try await socket.next()
+                    #expect(end == nil)
+                }
+            }
+        }
+    }
+
     @Test("A client that never answers a Close frame is disconnected", .timeLimit(.minutes(1)))
     func testUnansweredCloseIsTimedOut() async throws {
         try await withApp(configReader: testConfigReader) { app in

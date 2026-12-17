@@ -67,6 +67,9 @@ extension Request {
             closeTimeout: configuration.closeTimeout
         )
         settings.readAhead = configuration.readAhead
+        settings.maxInboundBufferSize = configuration.maxInboundBufferSize
+        settings.idleTimeout = configuration.idleTimeout
+        settings.writeTimeout = configuration.writeTimeout
         #if Compression
         if configuration.perMessageDeflate { settings.perMessageDeflate = .vapor }
         #endif

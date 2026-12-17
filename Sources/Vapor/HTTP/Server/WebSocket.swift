@@ -144,6 +144,22 @@ extension WebSocket {
         /// The largest message accepted from the client, in bytes.
         public var maxMessageSize: Int
 
+        /// Maximum decoded payload bytes prefetched with `readAhead`. Defaults to 4 MiB.
+        /// The reader reserves room for one maximum-size message before decoding the next one.
+        /// With read-ahead enabled this must be at least `maxMessageSize`. At most eight messages
+        /// are queued. Transport buffers and messages already delivered to the application are separate.
+        public var maxInboundBufferSize = 4 << 20
+
+        /// Abort after this long without a nonempty read or a completed frame write, including while
+        /// the application is busy or the inbox is full. Unread network traffic does not reset the timer.
+        /// Set a positive duration to enable this deadline. By default it is disabled.
+        public var idleTimeout: Duration?
+
+        /// Abort when a single transport write takes longer than this, even if reads are progressing.
+        /// This bounds backpressure, not delivery to the peer. Disabled by default. Once a Close is
+        /// queued, `closeTimeout` takes over from both active deadlines.
+        public var writeTimeout: Duration?
+
         /// Maximum queued outbound bytes, including frame headers. Defaults to 4 MiB.
         /// Allow at least 127 bytes for a full Pong frame. Close has its own reserved space.
         public var maxOutboundBufferSize: Int
