@@ -5,6 +5,10 @@ import Logging
 import NIOHTTPServer
 import Synchronization
 
+#if WebSockets
+import HTTPServerWebSockets
+#endif
+
 #if canImport(FoundationEssentials)
 import FoundationEssentials
 #else
@@ -36,7 +40,14 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
             ? 0
             : context.configuration.value.maxDrainBytes
 
-        defer { try? await bodyStream.drain(max: drainLimit) }
+        #if WebSockets
+        // Extended CONNECT has no HTTP body. Keep the tunnel reader out of body collection and draining.
+        let isExtendedConnect = request.method == .connect && request.extendedConnectProtocol != nil
+        let requestBody = isExtendedConnect ? RequestBodyStream(collected: nil) : bodyStream
+        #else
+        let requestBody = bodyStream
+        #endif
+        defer { try? await requestBody.drain(max: drainLimit) }
 
         // 2. Build Vapor request
         let peerCerts = requestContext.validatedPeerCertificateChain
@@ -50,15 +61,24 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
         // branch, which preserves percent encoding rather than double-encoding.
         let rawPath = request.path ?? "/"
 
+        #if WebSockets
+        // Keep CONNECT visible to routing and middleware. Tunnel bytes are never a request body.
+        let acceptsOffer = !isExtendedConnect || self.context.configuration.value.enableWebSocketConnect
+        let webSocketHandshake =
+            acceptsOffer
+            ? NIOHTTPServer.WebSocketUpgradeRequest(request, httpVersion: requestContext.httpVersion)
+                .map { WebSocketHandshake(request: $0, origins: request.headerFields[values: .origin]) }
+            : nil
+        #endif
         let requestID = request.headerFields[.xRequestId] ?? UUID().uuidString
         var responseSender = Optional(consume responseSender)
         try await withLogger(mergingMetadata: ["request-id": "\(requestID)"]) { _ in
-            let vaporRequest = Request(
+            var vaporRequest = Request(
                 method: request.method,
                 url: URI(path: rawPath),
                 version: httpVersion,
                 headersNoUpdate: request.headerFields,
-                bodyStream: bodyStream,
+                bodyStream: requestBody,
                 remoteAddress: remoteAddress,
                 localAddress: localAddress,
                 peerCertificateChain: peerCerts,
@@ -66,94 +86,160 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
                 contentConfiguration: context.contentConfiguration,
                 defaultMaxBodySize: context.defaultMaxBodySize
             )
+            #if WebSockets
+            vaporRequest.webSocketHandshake = webSocketHandshake
+            #endif
 
             // 3. Run responder chain
-            let vaporResponse = try await responder.respond(to: vaporRequest)
+            try await responder.respond(to: vaporRequest) { vaporResponse in
+                var httpResponse = HTTPResponse(
+                    status: vaporResponse.status,
+                    headerFields: vaporResponse.headers
+                )
+                httpResponse.headerFields.prepareForTransport(httpVersion)
 
-            var httpResponse = HTTPResponse(
-                status: vaporResponse.status,
-                headerFields: vaporResponse.headers
-            )
-            httpResponse.headerFields.prepareForTransport(httpVersion)
-
-            // 4. Send the response head and body
-            guard let sender = responseSender.take() else {
-                Logger.current.critical("Invalid server state - no response sender")
-                throw Abort(.internalServerError)
-            }
-            // Vapor currently doesn't have an API for informational responses, trying to return one would
-            // result in a crash, so bypass that here
-            guard vaporResponse.status.kind != .informational else {
-                Logger.current.error(
-                    "Handler returned an informational status, which cannot be sent as a final response",
-                    metadata: ["status": "\(vaporResponse.status.code)"])
-                var empty = UniqueArray<UInt8>()
-                try await sender.sendAndFinish(HTTPResponse(status: .internalServerError), buffer: &empty)
-                return
-            }
-
-            // If this is a HEAD request we don't need a body, so write an empty body out and don't
-            // waste time going through the response body. `204` and `304` are defined as bodyless
-            // too: writing one anyway breaks framing, and the client reads it as the start of the
-            // next response.
-            let bodyIsForbidden =
-                request.method == .head
-                || vaporResponse.status == .noContent
-                || vaporResponse.status == .notModified
-            guard !bodyIsForbidden else {
-                var empty = UniqueArray<UInt8>()
-                try await sender.sendAndFinish(httpResponse, buffer: &empty)
-                return
-            }
-
-            switch vaporResponse.body.storage {
-            // A stream some copy of this body already collected is spent: its bytes live in the
-            // body's shared cache, so it is serialised down the buffered path below instead of by
-            // re-running a callback that would now write nothing.
-            case .stream(let bodyStream) where bodyStream.state.collected == nil:
-                // Streaming body: send the head, then let the body closure write chunks straight
-                // into the server's writer. The writer is non-Sendable (it wraps the server's
-                // move-only response writer), so it stays in this task; each `write` awaits the
-                // transport, so backpressure propagates to the closure. The server appends the
-                // final chunk via `finish` once the closure returns.
-                let writer = NIOHTTPBodyWriterStorage(inner: try await sender.send(httpResponse))
-                let scope = HTTPBodyWriterScope()
-                do {
-                    try await bodyStream.callback(NIOHTTPBodyWriter(writer, scope: scope))
-                } catch {
-                    // Throwing out of the handler is how the server is told to abort: it closes the
-                    // connection without a terminating chunk, so the client sees a truncated body.
-                    // Finishing here would send one and present a partial body as a whole one.
-                    writer.abandon()
-                    throw error
+                // 4. Send the response head and body
+                guard let sender = responseSender.take() else {
+                    Logger.current.critical("Invalid server state - no response sender")
+                    throw Abort(.internalServerError)
                 }
-                if let declared = bodyStream.count, writer.bytesWritten != declared {
-                    // The body did not match the length the head promised. Throw rather than return:
-                    // a handler that returns with its response unfinished only has its connection torn
-                    // down as inconsistent, whereas a thrown error drives the server's abort.
-                    //
-                    // Logged here as well as by the server, because the server's log line does not
-                    // carry this request's ID.
-                    Logger.current.debug(
-                        "Response body stream wrote a different number of bytes than it declared, closing the connection",
-                        metadata: [
-                            "written": "\(writer.bytesWritten)",
-                            "declared": "\(declared)",
-                        ])
-                    writer.abandon()
-                    throw ResponseBodyLengthMismatch(declared: declared, written: writer.bytesWritten)
+                #if WebSockets
+                // Only the original request can commit its handshake when middleware forwards the response.
+                if let upgrade = vaporResponse.webSocketUpgrade,
+                    upgrade.handshake === webSocketHandshake,
+                    let offer = webSocketHandshake?.request,
+                    httpResponse.status == offer.response().status,
+                    vaporResponse.body.count == 0,
+                    upgrade.subprotocol.map({ offer.subprotocols.contains($0) }) ?? true
+                {
+                    guard let reader = bodyStream.takeReader() else {
+                        Logger.current.error("Cannot upgrade to a WebSocket while the request body is being read")
+                        var empty = UniqueArray<UInt8>()
+                        try await sender.sendAndFinish(HTTPResponse(status: .internalServerError), buffer: &empty)
+                        return
+                    }
+                    // Preserve middleware additions, but regenerate fields owned by the protocol
+                    // from the actual request and the selected subprotocol.
+                    var extra = httpResponse.headerFields
+                    for name: HTTPField.Name in [
+                        .contentLength, .transferEncoding, .upgrade, .connection, .secWebSocketAccept,
+                        .secWebSocketProtocol, .secWebSocketExtensions,
+                    ] {
+                        extra[name] = nil
+                    }
+                    if isExtendedConnect {
+                        // HTTP/2 and HTTP/3 reject these connection-specific response fields.
+                        extra[.keepAlive] = nil
+                        extra[.init("Proxy-Connection")!] = nil
+                        extra[.te] = nil
+                    }
+                    let handshakeResponse = offer.response(
+                        subprotocol: upgrade.subprotocol, additionalFields: extra, configuration: upgrade.configuration
+                    )
+                    do {
+                        try await sender.acceptWebSocketUpgrade(
+                            response: handshakeResponse,
+                            reader: reader,
+                            configuration: upgrade.configuration
+                        ) { inbound, outbound in
+                            try await upgrade.onUpgrade(inbound, outbound)
+                        }
+                    } catch {
+                        throw WebSocket.Error.translate(error)
+                    }
+                    return
                 }
-                try await writer.finish(nil)
-            default:
-                // Buffered body: single-shot write. Borrowing the body's bytes copies them straight
-                // into the server's container - a `.string`/`.data`/`.staticString` body is no
-                // longer materialised into an intermediate `ByteBuffer` first.
-                var responseBody = UniqueArray<UInt8>(minimumCapacity: vaporResponse.body.count ?? 0)
-                try await vaporResponse.body.withStreamingBytes { bytes in
-                    responseBody.append(copying: bytes)
+
+                if isExtendedConnect && httpResponse.status.kind == .successful {
+                    // A 2xx would accept an unframed tunnel even for an ordinary middleware response.
+                    var empty = UniqueArray<UInt8>()
+                    try await sender.sendAndFinish(HTTPResponse(status: .notFound), buffer: &empty)
+                    return
                 }
-                try await sender.sendAndFinish(httpResponse, buffer: &responseBody)
+                if vaporResponse.webSocketUpgrade != nil {
+                    // Middleware vetoed a provisional handshake. Preserve its status and ordinary fields.
+                    for name: HTTPField.Name in [
+                        .upgrade, .connection, .secWebSocketAccept, .secWebSocketProtocol, .secWebSocketExtensions,
+                    ] {
+                        httpResponse.headerFields[name] = nil
+                    }
+                }
+                #endif
+
+                // A final response cannot be an interim status.
+                guard vaporResponse.status.kind != .informational else {
+                    Logger.current.error(
+                        "Handler returned an informational status, which cannot be sent as a final response",
+                        metadata: ["status": "\(vaporResponse.status.code)"])
+                    var empty = UniqueArray<UInt8>()
+                    try await sender.sendAndFinish(HTTPResponse(status: .internalServerError), buffer: &empty)
+                    return
+                }
+
+                // If this is a HEAD request we don't need a body, so write an empty body out and don't
+                // waste time going through the response body. `204` and `304` are defined as bodyless
+                // too: writing one anyway breaks framing, and the client reads it as the start of the
+                // next response.
+                let bodyIsForbidden =
+                    request.method == .head
+                    || vaporResponse.status == .noContent
+                    || vaporResponse.status == .notModified
+                guard !bodyIsForbidden else {
+                    var empty = UniqueArray<UInt8>()
+                    try await sender.sendAndFinish(httpResponse, buffer: &empty)
+                    return
+                }
+
+                switch vaporResponse.body.storage {
+                // A stream some copy of this body already collected is spent: its bytes live in the
+                // body's shared cache, so it is serialised down the buffered path below instead of by
+                // re-running a callback that would now write nothing.
+                case .stream(let bodyStream) where bodyStream.state.collected == nil:
+                    // Streaming body: send the head, then let the body closure write chunks straight
+                    // into the server's writer. The writer is non-Sendable (it wraps the server's
+                    // move-only response writer), so it stays in this task; each `write` awaits the
+                    // transport, so backpressure propagates to the closure. The server appends the
+                    // final chunk via `finish` once the closure returns.
+                    let writer = NIOHTTPBodyWriterStorage(inner: try await sender.send(httpResponse))
+                    let scope = HTTPBodyWriterScope()
+                    do {
+                        try await bodyStream.callback(NIOHTTPBodyWriter(writer, scope: scope))
+                    } catch {
+                        // Throwing out of the handler is how the server is told to abort: it closes the
+                        // connection without a terminating chunk, so the client sees a truncated body.
+                        // Finishing here would send one and present a partial body as a whole one.
+                        writer.abandon()
+                        throw error
+                    }
+                    if let declared = bodyStream.count, writer.bytesWritten != declared {
+                        // The body did not match the length the head promised. Throw rather than return:
+                        // a handler that returns with its response unfinished only has its connection torn
+                        // down as inconsistent, whereas a thrown error drives the server's abort.
+                        //
+                        // Logged here as well as by the server, because the server's log line does not
+                        // carry this request's ID.
+                        Logger.current.debug(
+                            "Response body stream wrote a different number of bytes than it declared, closing the connection",
+                            metadata: [
+                                "written": "\(writer.bytesWritten)",
+                                "declared": "\(declared)",
+                            ])
+                        writer.abandon()
+                        throw ResponseBodyLengthMismatch(declared: declared, written: writer.bytesWritten)
+                    }
+                    try await writer.finish(nil)
+                default:
+                    // Buffered body: single-shot write. Borrowing the body's bytes copies them straight
+                    // into the server's container - a `.string`/`.data`/`.staticString` body is no
+                    // longer materialised into an intermediate `ByteBuffer` first.
+                    var responseBody = UniqueArray<UInt8>(minimumCapacity: vaporResponse.body.count ?? 0)
+                    try await vaporResponse.body.withStreamingBytes { bytes in
+                        responseBody.append(copying: bytes)
+                    }
+                    try await sender.sendAndFinish(httpResponse, buffer: &responseBody)
+                }
             }
+            if case .some = responseSender.take() { throw Abort(.internalServerError) }
         }
     }
 }

@@ -211,6 +211,10 @@ public struct Request: CustomStringConvertible, Sendable {
     public let auth: Authentication
 
     internal let bodyStorage: BodyStorageBox
+    #if WebSockets
+    /// The WebSocket handshake this request carries, if the server recognised one.
+    internal var webSocketHandshake: WebSocketHandshake? = nil
+    #endif
     internal let sessionCache: SessionCache
     internal let contentConfiguration: ContentConfiguration
     /// The most bytes this request's body may be buffered into by ``Request/Body/collect(max:)`` or
@@ -302,6 +306,9 @@ public struct Request: CustomStringConvertible, Sendable {
         self.auth = other.auth
         self.sessionCache = other.sessionCache
         self.bodyStorage = other.bodyStorage
+        #if WebSockets
+        self.webSocketHandshake = other.webSocketHandshake
+        #endif
         self.route = route
         self.parameters = parameters
         self.url = other.url

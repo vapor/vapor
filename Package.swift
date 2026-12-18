@@ -69,12 +69,15 @@ let package = Package(
         // Swift service context
         .package(url: "https://github.com/apple/swift-service-context.git", from: "1.0.0"),
 
+        // Per-connection channels for WebSocket groups.
+        .package(
+            url: "https://github.com/apple/swift-async-algorithms.git",
+            from: "1.1.7",
+            traits: [.trait(name: "UnstableAsyncStreaming", condition: .when(traits: ["WebSockets"]))]
+        ),
+
         // Common algorithms
         .package(url: "https://github.com/apple/swift-algorithms.git", from: "1.0.0"),
-
-        // WebSocket client library built on SwiftNIO
-        // Disable until websockets are working
-        //        .package(url: "https://github.com/vapor/websocket-kit.git", from: "2.13.0"),
 
         // MultipartKit, Multipart encoding and decoding
         .package(url: "https://github.com/vapor/multipart-kit.git", from: "5.0.0-beta.3"),
@@ -104,15 +107,18 @@ let package = Package(
         // Swift syntax parsing and generation
         .package(url: "https://github.com/swiftlang/swift-syntax.git", from: "602.0.0"),
 
-        // HTTP Server for low level request and response handling
+        // The server spike exports HTTPServerWebSockets as a separate product.
         .package(
             url: "https://github.com/swift-server/swift-http-server.git",
-            .upToNextMinor(from: "0.6.0"),
+            branch: "websocket-spike",
             traits: [.defaults, .trait(name: "HTTP3", condition: .when(traits: ["UnstableHTTP3"]))]
         ),
 
+        // Independent WebSocket client for integration tests
+        .package(url: "https://github.com/hummingbird-project/swift-websocket.git", from: "1.6.2"),
+
         // HTTP/3 and QUIC support for SwiftNIO - used for testing
-        .package(url: "https://github.com/apple/swift-nio-http3.git", .upToNextMinor(from: "0.5.0")),
+        .package(url: "https://github.com/apple/swift-nio-http3.git", .upToNextMinor(from: "0.6.0")),
         .package(url: "https://github.com/apple/swift-nio-quic.git", .upToNextMinor(from: "0.8.0")),
 
         // OpenAPI document types, used by the OpenAPI trait
@@ -135,13 +141,10 @@ let package = Package(
                 .product(name: "NIOCertificateReloading", package: "swift-nio-extras"),
                 .target(name: "CVaporZlib", condition: .when(traits: ["Compression"])),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
-                .product(name: "NIOWebSocket", package: "swift-nio", condition: .when(traits: ["WebSockets"])),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "Algorithms", package: "swift-algorithms"),
                 .product(name: "BasicContainers", package: "swift-collections"),
                 .product(name: "RoutingKit", package: "routing-kit"),
-                // Disable until websockets are working
-                //.product(name: "WebSocketKit", package: "websocket-kit", condition: .when(traits: ["WebSockets"])),
                 .product(name: "MultipartKit", package: "multipart-kit", condition: .when(traits: ["Multipart"])),
                 .product(name: "Atomics", package: "swift-atomics"),
                 .product(name: "_NIOFileSystem", package: "swift-nio"),
@@ -151,6 +154,9 @@ let package = Package(
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "SwiftASN1", package: "swift-asn1"),
                 .product(name: "NIOHTTPServer", package: "swift-http-server"),
+                .product(name: "HTTPServerWebSockets", package: "swift-http-server", condition: .when(traits: ["WebSockets"])),
+                .product(name: "AsyncStreaming", package: "swift-async-algorithms", condition: .when(traits: ["WebSockets"])),
+                .product(name: "DequeModule", package: "swift-collections", condition: .when(traits: ["WebSockets"])),
                 .product(name: "SystemPackage", package: "swift-system"),
             ],
             swiftSettings: swiftSettings
@@ -235,8 +241,11 @@ let package = Package(
                 .product(name: "AsyncHTTPClient", package: "async-http-client"),
                 .product(name: "MetricsTestKit", package: "swift-metrics"),
                 .product(name: "InMemoryTracing", package: "swift-distributed-tracing"),
+                .product(name: "HTTP3", package: "swift-nio-http3", condition: .when(traits: ["UnstableHTTP3"])),
                 .product(name: "NIOHTTP3", package: "swift-nio-http3", condition: .when(traits: ["UnstableHTTP3"])),
                 .product(name: "NIOQUIC", package: "swift-nio-quic", condition: .when(traits: ["UnstableHTTP3"])),
+                .product(name: "NIOWebSocket", package: "swift-nio", condition: .when(traits: ["WebSockets"])),
+                .product(name: "WSClient", package: "swift-websocket", condition: .when(traits: ["WebSockets"])),
                 .product(name: "NIOHTTPTypes", package: "swift-nio-extras"),
             ],
             resources: [

@@ -239,6 +239,22 @@ package final class RequestBodyStream: Sendable, RequestBodyReader {
         }
     }
 
+    #if WebSockets
+    /// Gives up the server's reader, for a request that is switching to another protocol.
+    ///
+    /// The stream reads as ended from then on, so the drain that runs after the handler finds nothing to do. That is
+    /// the truth as far as HTTP goes: whatever the connection carries next is not this request's body.
+    ///
+    /// - Returns: The reader, or `nil` if a read has it checked out or this stream never had one.
+    func takeReader() -> sending NIOHTTPServer.Reader? {
+        self.state.withLock { state -> sending NIOHTTPServer.Reader? in
+            guard let box = state.reader.take() else { return nil }
+            state.finished = true
+            return box.withLock { $0.take() }
+        }
+    }
+    #endif
+
     /// Body bytes handed to a consumer so far, for a caller that wants a size without collecting.
     package var bytesConsumed: Int {
         self.state.withLock { $0.consumed }

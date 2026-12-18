@@ -9,6 +9,18 @@ public final class MetricsMiddleware: Middleware {
     public init() {}
 
     public func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+        try await self.measure(request) { try await next.respond(to: request) }
+    }
+
+    public func respond(
+        to request: Request,
+        chainingTo next: any Responder,
+        sendResponse: (Response) async throws -> Void
+    ) async throws {
+        _ = try await self.measure(request) { try await next.forwardResponse(to: request, using: sendResponse) }
+    }
+
+    private func measure(_ request: Request, operation: () async throws -> Response) async throws -> Response {
         let startInstant = ContinuousClock.now
 
         // Attributes: https://opentelemetry.io/docs/specs/semconv/http/http-spans/#http-server-semantic-conventions
@@ -44,7 +56,7 @@ public final class MetricsMiddleware: Middleware {
         var errorType = "undefined"
         var httpResponseStatusCode = "undefined"
         do {
-            let response = try await next.respond(to: request)
+            let response = try await operation()
             responseOrError = .response(response)
             httpResponseStatusCode = response.status.code.description
         } catch {

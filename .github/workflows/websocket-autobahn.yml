@@ -1,0 +1,28 @@
+name: websocket-autobahn
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+on:
+  pull_request: { types: [opened, reopened, synchronize, ready_for_review] }
+
+jobs:
+  autobahn:
+    permissions:
+      contents: read
+    if: ${{ !(github.event.pull_request.draft || false) }}
+    # The Linux client uses Docker host networking to reach Development on loopback.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out Vapor
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run core, limits and compression
+        run: swift run --package-path websocket-autobahn autobahn full
+      - name: Upload Autobahn reports and logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: websocket-autobahn-reports
+          path: websocket-autobahn/reports/
+          if-no-files-found: ignore

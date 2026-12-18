@@ -32,16 +32,11 @@ public struct Response: CustomStringConvertible, Sendable {
         }
     }
 
-    /// Optional Upgrade behavior to apply to this response.
-    /// currently, websocket upgrades are the only defined case.
-    //    public var upgrader: (any Upgrader)? {
-    //        get {
-    //            self.responseBox.withLockedValue { $0.upgrader }
-    //        }
-    //        set {
-    //            self.responseBox.withLockedValue { $0.upgrader = newValue }
-    //        }
-    //    }
+    #if WebSockets
+    /// The WebSocket this response upgrades its request to, in which case the response is the handshake and has no
+    /// body. Set by ``Request/webSocket(subprotocols:configuration:onUpgrade:)``.
+    internal var webSocketUpgrade: WebSocketUpgrade? = nil
+    #endif
 
     /// Get and set `HTTPCookies` for this `Response`.
     /// This accesses the `"Set-Cookie"` header.

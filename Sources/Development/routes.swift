@@ -56,18 +56,48 @@ func routes(_ app: Application) async throws {
         return ["foo": "bar"]
     }
 
-    #warning("TODO")
-    //    app.webSocket("ws") { req, ws in
-    //        ws.onText { ws, text in
-    //            ws.send(text.reversed())
-    //            if text == "close" {
-    //                ws.close(promise: nil)
-    //            }
-    //        }
-    //
-    //        let ip = req.remoteAddress?.description ?? "<no ip>"
-    //        ws.send("Hello 👋 \(ip)")
-    //    }
+    #if WebSockets
+    // Open /chat twice. Each participant receives "ready" followed by messages from the room.
+    let room = WebSocket.Group<UUID>()
+    var chat = WebSocket.Configuration(maxMessageSize: 4096)
+    chat.writeTimeout = .seconds(5)
+    try app.webSocket("chat", configuration: chat) { _, input, output in
+        try await room.join(UUID(), input: input, output: output, onJoin: { try await $0.send("ready") }) { message in
+            if case .text = message { await room.broadcast(message) }
+        }
+    }
+
+    // Autobahn expects an exact echo, including empty messages and the text "close".
+    // Both directions allow the largest test payload. The pending queue keeps its default budget.
+    let autobahnMessageSize = 16 << 20
+    var autobahn = WebSocket.Configuration(maxMessageSize: autobahnMessageSize, maxOutboundMessageSize: autobahnMessageSize)
+    #if Compression
+    autobahn.perMessageDeflate = true
+    #endif
+    try app.webSocket("autobahn", "echo", configuration: autobahn) { _, input, output in
+        try await input.forEachMessage { message in
+            try await output.send(message)
+        }
+    }
+
+    // Connect to ws://127.0.0.1:<listening-port>/ws. Send "close" to finish the conversation.
+    app.webSocket("ws") { request, input, output in
+        let peer = request.remoteAddress?.description ?? "there"
+        try await output.send("Hello 👋 \(peer)")
+        var input = input
+        while let next = try await input.receive() {
+            switch next.message {
+            case .text("close"):
+                return
+            case .text(let text):
+                try await output.send(String(text.reversed()))
+            case .binary(let bytes):
+                try await output.send(bytes)
+            }
+            input = next.remaining()
+        }
+    }
+    #endif
 
     app.on(.post, "file") { req in
         try await req.body.forEachChunk { part in

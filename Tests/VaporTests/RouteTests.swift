@@ -473,25 +473,23 @@ struct RouteTests {
     }
 
     #if WebSockets
-    @Test("Test Websocket Upgrade", .disabled())
-    func testWebsocketUpgrade() async throws {
-        //        try await withApp { app in
-        //            let testMarkerHeaderKey: HTTPField.Name = .init("TestMarker")!
-        //            let testMarkerHeaderValue = "addedInShouldUpgrade"
-        //
-        //            app.routes.webSocket("customshouldupgrade", shouldUpgrade: { req in
-        //                [testMarkerHeaderKey: testMarkerHeaderValue]
-        //            }, onUpgrade: { _, _ in })
-        //
-        //            try await app.testing(method: .running()).test(.get, "customshouldupgrade", beforeRequest: { req async in
-        //                req.headers[.secWebSocketVersion] = "13"
-        //                req.headers[.secWebSocketKey] = "zyFJtLIpI2ASsmMHJ4Cf0A=="
-        //                req.headers[.connection] = "Upgrade"
-        //                req.headers[.upgrade] = "websocket"
-        //            }) { res in
-        //                #expect(res.headers[testMarkerHeaderKey] == testMarkerHeaderValue)
-        //            }
-        //        }
+    @Test("A route can add headers to its WebSocket handshake", .timeLimit(.minutes(1)))
+    func testWebSocketUpgrade() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            app.get("chat", ":room") { request -> Response in
+                let room = try request.parameters.require("room")
+                var response = try request.webSocket { _, _, socket in
+                    try await socket.send(room)
+                }
+                response.headers[.init("X-Room")!] = room
+                return response
+            }
+
+            try await withRunningServer(app) { port in
+                let head = try await RawTestConnection.checkUpgrade(port: port, path: "/chat/lobby", reply: "lobby")
+                #expect(head.lowercased().contains("\r\nx-room: lobby\r\n"))
+            }
+        }
     }
     #endif
 

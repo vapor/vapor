@@ -105,4 +105,22 @@ public final class ErrorMiddleware: Middleware {
             return self.closure(request, error)
         }
     }
+
+    public func respond(
+        to request: Request,
+        chainingTo next: any Responder,
+        sendResponse: (Response) async throws -> Void
+    ) async throws {
+        var forwarded = false
+        do {
+            try await next.respond(to: request) { response in
+                forwarded = true
+                try await sendResponse(response)
+            }
+        } catch {
+            // Once the response has been forwarded, an upgrade or stream error must propagate.
+            guard !forwarded else { throw error }
+            try await sendResponse(self.closure(request, error))
+        }
+    }
 }
