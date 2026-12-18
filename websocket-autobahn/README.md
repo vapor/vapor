@@ -48,8 +48,8 @@ The echo route also enables `perMessageDeflate` when the default `Compression` t
 
 Each run prints a fresh directory under `websocket-autobahn/reports/`. Open `index.html` for wire traces and expected and actual outcomes. The same directory contains `index.json`, the generated `fuzzingclient.json`, `development.log` and `autobahn.log`. The CLI stops the server and removes the container when the run finishes or you press Ctrl-C.
 
-- The CLI checks both `behavior` and `behaviorClose`. A non-strict result is an allowed variation. An informational case records behaviour the protocol leaves open.
-- Failed close checks and `UNIMPLEMENTED` results count as failures. Check that both `WebSockets` and `Compression` are enabled if the server declines compression.
+- Both `behavior` and `behaviorClose` must be `OK` or `INFORMATIONAL`. Every other result, including `NON-STRICT` and `UNIMPLEMENTED`, fails the run. The CLI prints the case ID and both results for each failure.
+- If the server declines compression, check that both `WebSockets` and `Compression` are enabled.
 - A complete run with no failures exits with code 0. Failed cases return 1 and incomplete reports return 2. Runner errors also produce a nonzero exit. Review the expected counts in `Suite.swift` when changing the pinned image in `Runner.swift`.
 
 If a report is incomplete, check the end of `autobahn.log` for a connection timeout. On Docker Desktop the client can lose its connection to the host between cases and still exit successfully. The CLI preserves the partial report and fails the run. Rerun the affected profile to get a fresh report.
@@ -81,4 +81,6 @@ Autobahn 25.10.1 always labels three cases informational. In Swift HTTP Server, 
 
 ## CI
 
-Use `core` for pull requests that affect the WebSocket or HTTP server code. Upload `websocket-autobahn/reports/` on failure. Keep the Swift HTTP/2 and HTTP/3 Extended CONNECT tests because Autobahn exercises HTTP/1.1 Upgrade here. Run `full` manually or on a schedule to check large messages and compression support.
+The [Autobahn workflow](../.github/workflows/websocket-autobahn.yml) runs the CLI unit tests and all 517 cases on every non-draft pull request. New commits cancel the previous run for that PR. The log shows the duration of each profile. If the job fails, download the `websocket-autobahn-reports` artifact for the available HTML reports and logs.
+
+Autobahn exercises HTTP/1.1 Upgrade. The Swift integration tests cover HTTP/2 and HTTP/3 Extended CONNECT.

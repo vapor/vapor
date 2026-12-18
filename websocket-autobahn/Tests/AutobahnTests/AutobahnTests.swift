@@ -26,6 +26,29 @@ func selectCases() throws {
     #expect(throws: (any Error).self) { try Autobahn.parse(["limits", "--cases", "9.1.1"]) }
 }
 
+@Test(
+    "Only OK and informational results pass both checks",
+    arguments: [
+        ("OK", "OK", 0),
+        ("INFORMATIONAL", "INFORMATIONAL", 0),
+        ("OK", "INFORMATIONAL", 0),
+        ("INFORMATIONAL", "OK", 0),
+        ("NON-STRICT", "OK", 1),
+        ("OK", "NON-STRICT", 1),
+        ("NON-STRICT", "INFORMATIONAL", 1),
+        ("INFORMATIONAL", "FAILED", 1),
+        ("UNIMPLEMENTED", "OK", 1),
+        ("OK", "WRONG CODE", 1),
+        ("UNKNOWN", "OK", 1),
+    ]
+)
+func strictResults(behavior: String, close: String, expected: Int) throws {
+    let data = Data(
+        #"{"Vapor":{"3.2":{"behavior":"\#(behavior)","behaviorClose":"\#(close)"}}}"#.utf8)
+    let report = try Report(suite: Suite(cases: ["3.2"]), data: data)
+    #expect(report.status == Int32(expected))
+}
+
 @Test("Missing compression support and failed close checks fail the suite")
 func outcomes() throws {
     let data = Data(

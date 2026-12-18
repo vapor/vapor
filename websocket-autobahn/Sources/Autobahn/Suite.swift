@@ -57,13 +57,14 @@ struct Report {
         let remoteCloseCode: Int?
 
         var outcome: String {
-            guard ["OK", "INFORMATIONAL"].contains(self.behaviorClose) else { return "failed" }
-            switch self.behavior {
-            case "OK", "NON-STRICT", "INFORMATIONAL":
-                return self.behavior
-            default:
-                return "failed"
-            }
+            let checks = [self.behavior, self.behaviorClose]
+            guard checks.allSatisfy({ ["OK", "INFORMATIONAL", "NON-STRICT"].contains($0) }) else { return "failed" }
+            if checks.contains("NON-STRICT") { return "NON-STRICT" }
+            return checks.contains("INFORMATIONAL") ? "INFORMATIONAL" : "OK"
+        }
+
+        var passed: Bool {
+            self.outcome == "OK" || self.outcome == "INFORMATIONAL"
         }
     }
 
@@ -82,14 +83,14 @@ struct Report {
         // wstest can exit successfully after losing the server partway through.
         guard self.results.count == self.suite.count else { return 2 }
         if self.suite.name == "custom", Set(self.results.keys) != Set(self.suite.cases) { return 2 }
-        return self.counts["failed"] == nil ? 0 : 1
+        return self.results.values.allSatisfy(\.passed) ? 0 : 1
     }
 
     func printSummary() {
         let summary = self.counts.map { "\($0.value) \($0.key)" }.sorted().joined(separator: ", ")
         print("\(self.results.count)/\(self.suite.count) cases reported. \(summary)")
         for (id, result) in self.results.sorted(by: { $0.key.compare($1.key, options: .numeric) == .orderedAscending })
-        where result.outcome == "failed" {
+        where !result.passed {
             let code = result.remoteCloseCode.map(String.init) ?? "none"
             print("  \(id): \(result.behavior), close \(result.behaviorClose) (code \(code))")
         }
