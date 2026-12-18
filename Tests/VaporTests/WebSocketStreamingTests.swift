@@ -273,6 +273,51 @@ struct WebSocketStreamingTests {
         }
     }
 
+    @Test("A producer sending after the peer closes leaves the route successful")
+    func producerAfterPeerClose() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            let (hold, release) = AsyncStream<Void>.makeStream()
+            let (publish, trigger) = AsyncStream<Void>.makeStream()
+            let (finished, finish) = AsyncStream<Void>.makeStream()
+            app.webSocket("events") { _, input, output in
+                defer { finish.finish() }
+                do {
+                    try await input.run(
+                        with: output,
+                        receiving: { messages, _ in
+                            try await messages.forEachMessage { _ in
+                                for await _ in hold {}
+                            }
+                        },
+                        sending: { sender in
+                            for await _ in publish {}
+                            try await sender.send("update")
+                        }
+                    )
+                } catch {
+                    Issue.record(error)
+                }
+            }
+            try await withRunningServer(app) { port in
+                try await RawTestConnection.withConnection(port: port) { connection in
+                    defer {
+                        trigger.finish()
+                        release.finish()
+                    }
+                    try await connection.send(RawTestConnection.handshake(path: "/events"))
+                    let head = try await connection.readHead()
+                    try #require(head.hasPrefix("HTTP/1.1 101 "))
+                    // Keep the receiver busy, then wake the producer after the server has answered Close.
+                    try await connection.send([0x81, 0x81, 0, 0, 0, 0, 65] + RawTestConnection.maskedClose)
+                    let reply = try await connection.read(count: 4)
+                    try #require(reply == [0x88, 2, 3, 232])
+                    trigger.finish()
+                    for await _ in finished {}
+                }
+            }
+        }
+    }
+
     @Test("A failing producer cancels a waiting reader and the route fails with 1011")
     func producerFailure() async throws {
         struct Failed: Error {}

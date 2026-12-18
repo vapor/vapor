@@ -159,6 +159,7 @@ public enum WebSocket {
         /// Run one receiving child alongside independent senders. The first child to finish
         /// ends the socket, cancels its siblings and waits for them. Producers must cooperate
         /// with cancellation. Each send awaits its own write and respects the socket's limits.
+        /// A producer encountering `WebSocket.Error.closed` after the peer closes finishes normally.
         public consuming func run(
             with output: consuming Output,
             receiving: @escaping @Sendable (consuming Input, consuming Sender) async throws -> Void,
@@ -171,7 +172,14 @@ public enum WebSocket {
                         try await receiving(Input(input), Sender(sender))
                     },
                     sending: sending.map { producer in
-                        { sender in try await producer(Sender(sender)) }
+                        { sender in
+                            do {
+                                try await producer(Sender(sender))
+                            } catch WebSocket.Error.closed {
+                                // Only the server knows whether a valid peer Close preceded this send.
+                                throw NIOHTTPServer.WebSocketError.closed
+                            }
+                        }
                     }
                 )
             } catch {
