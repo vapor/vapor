@@ -33,7 +33,7 @@ extension RoutesBuilder {
         subprotocols: [String] = [],
         configuration: WebSocket.Configuration,
         onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
-    ) throws -> Route {
+    ) throws(WebSocket.Error) -> Route {
         try self.webSocket(path, subprotocols: subprotocols, configuration: configuration, onUpgrade: onUpgrade)
     }
 
@@ -52,7 +52,7 @@ extension RoutesBuilder {
         subprotocols: [String] = [],
         configuration: WebSocket.Configuration,
         onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
-    ) throws -> Route {
+    ) throws(WebSocket.Error) -> Route {
         try configuration.validate()
         return self.registerWebSocket(path, subprotocols: subprotocols, configuration: configuration, onUpgrade: onUpgrade)
     }

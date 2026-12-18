@@ -316,9 +316,13 @@ struct WebSocketTests {
     @Test("A message over the size limit closes the WebSocket with a too big error")
     func testOversizedMessageIsRejected() async throws {
         try await withApp(configReader: testConfigReader) { app in
-            try app.webSocket("echo", configuration: .init(maxMessageSize: 1024)) { _, input, output in
-                try await input.forEachMessage { message in
-                    try await output.send(message)
+            let (errors, result) = AsyncStream<WebSocket.Error>.makeStream()
+            try app.webSocket("echo", configuration: .init(maxMessageSize: 1024)) { _, input, _ in
+                defer { result.finish() }
+                do {
+                    _ = try await input.receive()
+                } catch let error as WebSocket.Error {
+                    result.yield(error)
                 }
             }
 
@@ -329,6 +333,8 @@ struct WebSocketTests {
                     #expect(end == nil)
                 }
                 #expect(close?.closeCode == .messageTooLarge)
+                let error = await errors.first { _ in true }
+                #expect(error == .messageTooBig)
             }
         }
     }

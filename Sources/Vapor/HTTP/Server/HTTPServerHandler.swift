@@ -136,12 +136,16 @@ struct VaporHTTPServerHandler: HTTPServerRequestHandler {
                     let handshakeResponse = offer.response(
                         subprotocol: upgrade.subprotocol, additionalFields: extra, configuration: upgrade.configuration
                     )
-                    try await sender.acceptWebSocketUpgrade(
-                        response: handshakeResponse,
-                        reader: reader,
-                        configuration: upgrade.configuration
-                    ) { inbound, outbound in
-                        try await upgrade.onUpgrade(inbound, outbound)
+                    do {
+                        try await sender.acceptWebSocketUpgrade(
+                            response: handshakeResponse,
+                            reader: reader,
+                            configuration: upgrade.configuration
+                        ) { inbound, outbound in
+                            try await upgrade.onUpgrade(inbound, outbound)
+                        }
+                    } catch {
+                        throw WebSocket.Error.translate(error)
                     }
                     return
                 }

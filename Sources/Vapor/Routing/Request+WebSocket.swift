@@ -5,11 +5,11 @@ import HTTPServerWebSockets
 
 extension WebSocket.Configuration {
     /// Check all local limits and deadlines before accepting requests.
-    public func validate() throws {
-        try self.serverSettings.validate()
+    public func validate() throws(WebSocket.Error) {
+        _ = try self.validatedSettings()
     }
 
-    fileprivate var serverSettings: NIOHTTPServer.WebSocketConfiguration {
+    fileprivate func validatedSettings() throws(WebSocket.Error) -> NIOHTTPServer.WebSocketConfiguration {
         var settings = NIOHTTPServer.WebSocketConfiguration(
             maxMessageSize: self.maxMessageSize,
             maxOutboundMessageSize: self.maxOutboundMessageSize,
@@ -24,6 +24,11 @@ extension WebSocket.Configuration {
         #if Compression
         if self.perMessageDeflate { settings.perMessageDeflate = .vapor }
         #endif
+        do {
+            try settings.validate()
+        } catch {
+            throw .invalidConfiguration(error.rawValue)
+        }
         return settings
     }
 }
@@ -63,8 +68,7 @@ extension Request {
         configuration: WebSocket.Configuration = .init(),
         onUpgrade: @Sendable @escaping (Request, consuming WebSocket.Input, consuming WebSocket.Output) async throws -> Void
     ) throws -> Response {
-        let settings = configuration.serverSettings
-        try settings.validate()
+        let settings = try configuration.validatedSettings()
         guard let identity = self.webSocketHandshake else {
             if self.version.major >= 2 {
                 if self.method == .connect, let version = self.headers[.secWebSocketVersion], version != "13" {

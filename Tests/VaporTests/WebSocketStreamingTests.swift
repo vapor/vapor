@@ -18,9 +18,83 @@ struct WebSocketStreamingTests {
                 try app.webSocket("invalid", configuration: config) { _, _, _ in }
                 Issue.record("An invalid route was registered")
             } catch {
-                #expect(String(describing: error).contains("maxInboundBufferSize"))
+                #expect(error as? WebSocket.Error == .invalidConfiguration("maxInboundBufferSize"))
             }
             #expect(app.routes.all.count == before)
+        }
+    }
+
+    @Test("Routes can catch WebSocket errors without importing the HTTP server")
+    func writeErrors() async throws {
+        try await withApp(configReader: testConfigReader) { app in
+            try app.webSocket("write", configuration: .init(maxOutboundMessageSize: 2)) { _, input, output in
+                do {
+                    try await output.send("too long")
+                    Issue.record("An oversized message was accepted")
+                } catch {
+                    #expect(error as? WebSocket.Error == .messageTooBig)
+                }
+                try await input.run(
+                    with: output,
+                    receiving: { messages, _ in try await messages.forEachMessage { _ in } },
+                    sending: { sender in
+                        do {
+                            try await sender.send(text: [0xff])
+                            Issue.record("Invalid UTF-8 was accepted")
+                        } catch {
+                            #expect(error as? WebSocket.Error == .invalidPayloadData)
+                        }
+                        try await sender.send("ok")
+                    }
+                )
+            }
+            app.webSocket("close") { _, _, output in
+                do {
+                    try await output.close(code: 1005)
+                    Issue.record("A reserved Close code was accepted")
+                } catch {
+                    #expect(error as? WebSocket.Error == .invalidControlFrame)
+                }
+            }
+            try await withRunningServer(app) { port in
+                let write = try await withWebSocket(port: port, path: "/write") { messages, _ in
+                    let message = try await messages.next(isolation: #isolation)
+                    #expect(message == .text("ok"))
+                    let end = try await messages.next(isolation: #isolation)
+                    #expect(end == nil)
+                }
+                #expect(write?.closeCode == .normalClosure)
+                let close = try await withWebSocket(port: port, path: "/close") { messages, _ in
+                    let end = try await messages.next(isolation: #isolation)
+                    #expect(end == nil)
+                }
+                #expect(close?.closeCode == .normalClosure)
+            }
+        }
+    }
+
+    @Test("An application error from a message callback reaches the route unchanged")
+    func callbackError() async throws {
+        struct Failed: Error {}
+        try await withApp(configReader: testConfigReader) { app in
+            app.webSocket("callback") { _, input, output in
+                do {
+                    try await input.forEachMessage { _ in throw Failed() }
+                    Issue.record("The callback error was lost")
+                } catch is Failed {
+                    try await output.send("caught")
+                }
+            }
+            try await withRunningServer(app) { port in
+                let close = try await withWebSocket(port: port, path: "/callback") { messages, writer in
+                    try await writer.write(.text("trigger"))
+                    let reply = try await messages.next(isolation: #isolation)
+                    #expect(reply == .text("caught"))
+                    let end = try await messages.next(isolation: #isolation)
+                    #expect(end == nil)
+                }
+                #expect(close?.closeCode == .normalClosure)
+            }
         }
     }
 

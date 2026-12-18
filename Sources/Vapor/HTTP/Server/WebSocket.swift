@@ -47,12 +47,22 @@ public enum WebSocket {
             self.sender = sender
         }
 
-        public borrowing func send(_ message: Message) async throws { try await self.sender.send(message.serverMessage) }
-        public borrowing func send(_ text: String) async throws { try await self.sender.send(text) }
+        public borrowing func send(_ message: Message) async throws {
+            try await Error.translating { try await self.sender.send(message.serverMessage) }
+        }
+        public borrowing func send(_ text: String) async throws {
+            try await Error.translating { try await self.sender.send(text) }
+        }
         /// Send UTF-8 bytes as text. Invalid input throws before writing any frame.
-        public borrowing func send(text bytes: some Collection<UInt8>) async throws { try await self.sender.send(text: bytes) }
-        public borrowing func send(_ bytes: some Collection<UInt8>) async throws { try await self.sender.send(bytes) }
-        public borrowing func ping() async throws { try await self.sender.ping() }
+        public borrowing func send(text bytes: some Collection<UInt8>) async throws {
+            try await Error.translating { try await self.sender.send(text: bytes) }
+        }
+        public borrowing func send(_ bytes: some Collection<UInt8>) async throws {
+            try await Error.translating { try await self.sender.send(bytes) }
+        }
+        public borrowing func ping() async throws {
+            try await Error.translating { try await self.sender.ping() }
+        }
     }
 
     /// The single owner of the outgoing stream. Closing consumes it even when validation fails.
@@ -67,16 +77,30 @@ public enum WebSocket {
 
         public var subprotocol: String? { self.outbound.subprotocol }
 
-        public borrowing func send(_ message: Message) async throws { try await self.outbound.send(message.serverMessage) }
-        public borrowing func send(_ text: String) async throws { try await self.outbound.send(text) }
+        public borrowing func send(_ message: Message) async throws {
+            try await Error.translating { try await self.outbound.send(message.serverMessage) }
+        }
+        public borrowing func send(_ text: String) async throws {
+            try await Error.translating { try await self.outbound.send(text) }
+        }
         /// Send UTF-8 bytes as text. Invalid input throws before writing any frame.
-        public borrowing func send(text bytes: some Collection<UInt8>) async throws { try await self.outbound.send(text: bytes) }
-        public borrowing func send(_ bytes: some Collection<UInt8>) async throws { try await self.outbound.send(bytes) }
-        public borrowing func ping() async throws { try await self.outbound.ping() }
+        public borrowing func send(text bytes: some Collection<UInt8>) async throws {
+            try await Error.translating { try await self.outbound.send(text: bytes) }
+        }
+        public borrowing func send(_ bytes: some Collection<UInt8>) async throws {
+            try await Error.translating { try await self.outbound.send(bytes) }
+        }
+        public borrowing func ping() async throws {
+            try await Error.translating { try await self.outbound.ping() }
+        }
 
         public consuming func close(code: CloseCode = .normalClosure, reason: String = "") async throws {
-            let outbound = consume self.outbound
-            try await outbound.close(code: .init(rawValue: code.rawValue), reason: reason)
+            do {
+                let outbound = consume self.outbound
+                try await outbound.close(code: .init(rawValue: code.rawValue), reason: reason)
+            } catch {
+                throw Error.translate(error)
+            }
         }
     }
 
@@ -96,8 +120,12 @@ public enum WebSocket {
         public consuming func forEachMessage(
             _ body: (Message) async throws -> Void
         ) async throws -> CloseFrame {
-            let close = try await self.inbound.forEachMessage { try await body(Message($0)) }
-            return CloseFrame(code: close.code.map { .init(rawValue: $0.rawValue) }, reason: close.reason)
+            do {
+                let close = try await self.inbound.forEachMessage { try await body(Message($0)) }
+                return CloseFrame(code: close.code.map { .init(rawValue: $0.rawValue) }, reason: close.reason)
+            } catch {
+                throw Error.translate(error)
+            }
         }
 
         /// A message and the only handle that can continue reading this socket.
@@ -119,9 +147,13 @@ public enum WebSocket {
         /// Read one message. At end of stream there is no reader to reuse.
         @_lifetime(copy self)
         public consuming func receive() async throws -> Received? {
-            guard let received = try await self.inbound.receive() else { return nil }
-            let message = Message(received.message)
-            return Received(message: message, remaining: Input(received.remaining()))
+            do {
+                guard let received = try await self.inbound.receive() else { return nil }
+                let message = Message(received.message)
+                return Received(message: message, remaining: Input(received.remaining()))
+            } catch {
+                throw Error.translate(error)
+            }
         }
 
         /// Run one receiving child alongside independent senders. The first child to finish
@@ -132,15 +164,19 @@ public enum WebSocket {
             receiving: @escaping @Sendable (consuming Input, consuming Sender) async throws -> Void,
             sending: (@Sendable (consuming Sender) async throws -> Void)...
         ) async throws {
-            try await self.inbound.run(
-                with: consume output.outbound,
-                receiving: { input, sender in
-                    try await receiving(Input(input), Sender(sender))
-                },
-                sending: sending.map { producer in
-                    { sender in try await producer(Sender(sender)) }
-                }
-            )
+            do {
+                try await self.inbound.run(
+                    with: consume output.outbound,
+                    receiving: { input, sender in
+                        try await receiving(Input(input), Sender(sender))
+                    },
+                    sending: sending.map { producer in
+                        { sender in try await producer(Sender(sender)) }
+                    }
+                )
+            } catch {
+                throw Error.translate(error)
+            }
         }
     }
 
