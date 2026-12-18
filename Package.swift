@@ -14,6 +14,7 @@ let package = Package(
         .library(name: "Vapor", targets: ["Vapor"]),
         .library(name: "VaporTesting", targets: ["VaporTesting"]),
         .library(name: "VaporMacros", targets: ["VaporMacros"]),
+        .library(name: "VaporOpenAPI", targets: ["VaporOpenAPI"]),
     ],
     traits: [
         .trait(name: "WebSockets"),
@@ -22,11 +23,14 @@ let package = Package(
         .trait(name: "MacroRouting"),
         .trait(name: "UnstableHTTP3"),
         .trait(name: "UnstableWebTransport", enabledTraits: ["UnstableHTTP3"]),
+        .trait(name: "OpenAPI"),
+        .trait(name: "Compression"),
         .default(enabledTraits: [
             "WebSockets",
             "HTTPClient",
             "Multipart",
             "MacroRouting",
+            "Compression",
         ]),
     ],
     dependencies: [
@@ -74,7 +78,7 @@ let package = Package(
         //        .package(url: "https://github.com/vapor/websocket-kit.git", from: "2.13.0"),
 
         // MultipartKit, Multipart encoding and decoding
-        .package(url: "https://github.com/vapor/multipart-kit.git", from: "5.0.0-beta.1"),
+        .package(url: "https://github.com/vapor/multipart-kit.git", from: "5.0.0-beta.3"),
 
         // Low-level atomic operations
         .package(url: "https://github.com/apple/swift-atomics.git", from: "1.1.0"),
@@ -86,8 +90,8 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-http-types", from: "1.7.0"),
 
         // Common data structures
-        // Pin until Async Algorithms releases a fix for the Collections 1.7.0 preview APIs.
-        .package(url: "https://github.com/apple/swift-collections", exact: "1.6.0"),
+        // Work around the SwiftPM bug until https://github.com/swiftlang/swift-package-manager/pull/10726 is shipped.
+        .package(url: "https://github.com/apple/swift-collections", exact: "1.7.6"),
 
         // X509 certificate types for the Swift ecosystem
         .package(url: "https://github.com/apple/swift-certificates.git", from: "1.21.0"),
@@ -117,7 +121,10 @@ let package = Package(
 
         // HTTP/3 and QUIC support for SwiftNIO - used for testing
         .package(url: "https://github.com/fpseverino/swift-nio-http3.git", branch: "webtransport-server"),
-        .package(url: "https://github.com/apple/swift-nio-quic.git", .upToNextMinor(from: "0.6.0")),
+        .package(url: "https://github.com/apple/swift-nio-quic.git", .upToNextMinor(from: "0.8.0")),
+
+        // OpenAPI document types, used by the OpenAPI trait
+        .package(url: "https://github.com/mattpolzin/OpenAPIKit", from: "7.0.0", traits: []),
     ],
     targets: [
         // Vapor
@@ -134,7 +141,7 @@ let package = Package(
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOFoundationEssentialsCompat", package: "swift-nio"),
                 .product(name: "NIOCertificateReloading", package: "swift-nio-extras"),
-                .product(name: "NIOHTTPCompression", package: "swift-nio-extras"),
+                .target(name: "CVaporZlib", condition: .when(traits: ["Compression"])),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "NIOWebSocket", package: "swift-nio", condition: .when(traits: ["WebSockets"])),
                 .product(name: "Crypto", package: "swift-crypto"),
@@ -162,6 +169,12 @@ let package = Package(
             swiftSettings: swiftSettings
         ),
 
+        .systemLibrary(
+            name: "CVaporZlib",
+            pkgConfig: "zlib",
+            providers: [.apt(["zlib1g-dev"]), .brew(["zlib"])]
+        ),
+
         .macro(
             name: "VaporMacrosPlugin",
             dependencies: [
@@ -181,6 +194,14 @@ let package = Package(
                 .target(name: "VaporMacrosPlugin", condition: .when(traits: ["MacroRouting"])),
                 "Vapor",
                 .product(name: "HTTPTypes", package: "swift-http-types"),
+            ],
+            swiftSettings: swiftSettings
+        ),
+
+        .target(
+            name: "VaporOpenAPI",
+            dependencies: [
+                .product(name: "OpenAPIKit", package: "OpenAPIKit", condition: .when(traits: ["OpenAPI"]))
             ],
             swiftSettings: swiftSettings
         ),
@@ -217,6 +238,7 @@ let package = Package(
         .testTarget(
             name: "VaporTests",
             dependencies: [
+                .product(name: "NIOHTTPCompression", package: "swift-nio-extras", condition: .when(traits: ["Compression"])),
                 .product(name: "NIOSSL", package: "swift-nio-ssl"),
                 .product(name: "NIOCertificateReloading", package: "swift-nio-extras"),
                 .product(name: "SwiftASN1", package: "swift-asn1"),
@@ -263,6 +285,14 @@ let package = Package(
                 .target(name: "VaporMacros"),
                 .target(name: "VaporTesting"),
                 .product(name: "HTTPTypes", package: "swift-http-types"),
+            ],
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "VaporOpenAPITests",
+            dependencies: [
+                "VaporOpenAPI",
+                .product(name: "OpenAPIKit", package: "OpenAPIKit", condition: .when(traits: ["OpenAPI"])),
             ],
             swiftSettings: swiftSettings
         ),

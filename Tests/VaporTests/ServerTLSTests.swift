@@ -6,7 +6,6 @@ import Logging
 import NIOCertificateReloading
 import NIOCore
 import NIOHTTP1
-import NIOHTTPTypes
 import NIOPosix
 import NIOSSL
 import RoutingKit
@@ -21,6 +20,7 @@ import X509
 
 #if UnstableHTTP3
 import NIOQUIC
+import NIOHTTPTypes
 #endif
 
 @Suite("Server TLS Tests")
@@ -482,6 +482,19 @@ struct ServerTLSTests {
         }
     }
 
+    private static let connectionHeaderNames = ["connection", "keep-alive", "proxy-connection", "upgrade", "transfer-encoding"]
+
+    private static func responseWithConnectionHeaders() -> Response {
+        var response = Response(body: "world")
+        response.headers[.connection] = "keep-alive"
+        response.headers[.keepAlive] = "timeout=5"
+        response.headers[HTTPField.Name("Proxy-Connection")!] = "keep-alive"
+        response.headers[.upgrade] = "websocket"
+        response.headers[.transferEncoding] = "chunked"
+        response.headers[.cacheControl] = "no-cache"
+        return response
+    }
+
     @Test("HTTP/1.1 client is served when the server also offers HTTP/2", .timeLimit(.minutes(1)))
     func testHTTP1ClientAgainstHTTP2EnabledServer() async throws {
         try await withApp { app in
@@ -491,7 +504,7 @@ struct ServerTLSTests {
                 privateKey: credentials.privateKey
             )
             app.serverConfiguration.httpVersions = [.http1_1, .http2]
-            app.get("hello") { _ in "world" }
+            app.get("hello") { _ in Self.responseWithConnectionHeaders() }
             app.get("version") { req in "\(req.version.major).\(req.version.minor)" }
 
             try await withRunningServer(app) { port in
@@ -503,6 +516,9 @@ struct ServerTLSTests {
                     )
                     #expect(response.status == .ok)
                     #expect(response.version == .http1_1)
+                    #expect(response.headers.first(name: "keep-alive") == "timeout=5")
+                    #expect(response.headers.first(name: "proxy-connection") == "keep-alive")
+                    #expect(response.headers.first(name: "upgrade") == "websocket")
                     #expect(try await response.body.collect(upTo: 1024).string == "world")
 
                     let versionResponse = try await client.execute(
@@ -524,7 +540,7 @@ struct ServerTLSTests {
                 privateKey: credentials.privateKey
             )
             app.serverConfiguration.httpVersions = [.http1_1, .http2]
-            app.get("hello") { _ in "world" }
+            app.get("hello") { _ in Self.responseWithConnectionHeaders() }
             app.get("version") { req in "\(req.version.major).\(req.version.minor)" }
 
             try await withRunningServer(app) { port in
@@ -537,6 +553,10 @@ struct ServerTLSTests {
                     )
                     #expect(response.status == .ok)
                     #expect(response.version == .http2)
+                    for name in Self.connectionHeaderNames {
+                        #expect(!response.headers.contains(name: name))
+                    }
+                    #expect(response.headers.first(name: "cache-control") == "no-cache")
                     #expect(try await response.body.collect(upTo: 1024).string == "world")
 
                     let versionResponse = try await client.execute(
@@ -619,7 +639,7 @@ struct ServerTLSTests {
             )
             // Offer HTTP/3 only.
             app.serverConfiguration.httpVersions = [.http3]
-            app.get("hello") { _ in "world" }
+            app.get("hello") { _ in Self.responseWithConnectionHeaders() }
             app.get("version") { req in "\(req.version.major).\(req.version.minor)" }
 
             try await withRunningServer(app) { port in
@@ -634,14 +654,8 @@ struct ServerTLSTests {
                     }
                 }
 
-                let caCertURL = try #require(Bundle.module.url(forResource: "http3-cacert", withExtension: "pem"))
-                try await withTestHTTP3ClientConnection(
-                    ipAddress: "127.0.0.1",
-                    port: port,
-                    verificationConfiguration: .x509Certificates(trustRootsFilePath: caCertURL.path()),
-                    logger: .current,
-                    eventLoopGroup: MultiThreadedEventLoopGroup.singleton
-                ) { inbound, outbound in
+                let caCertPath = try #require(Bundle.module.url(forResource: "http3-cacert", withExtension: "pem")).path()
+                try await withTestHTTP3Client(ipAddress: "127.0.0.1", port: port, trustRootsPEMPath: caCertPath) { inbound, outbound in
                     try await outbound.write(.head(.init(method: .get, scheme: "https", authority: "127.0.0.1:\(port)", path: "/hello")))
                     try await outbound.write(.end(nil))
 
@@ -649,6 +663,10 @@ struct ServerTLSTests {
                         switch part {
                         case .head(let header):
                             #expect(header.status == .ok)
+                            for name in Self.connectionHeaderNames {
+                                #expect(header.headerFields[HTTPField.Name(name)!] == nil)
+                            }
+                            #expect(header.headerFields[.cacheControl] == "no-cache")
                         case .body(let body):
                             #expect(String(buffer: body) == "world")
                         case .end:
@@ -657,13 +675,7 @@ struct ServerTLSTests {
                     }
                 }
 
-                try await withTestHTTP3ClientConnection(
-                    ipAddress: "127.0.0.1",
-                    port: port,
-                    verificationConfiguration: .x509Certificates(trustRootsFilePath: caCertURL.path()),
-                    logger: .current,
-                    eventLoopGroup: MultiThreadedEventLoopGroup.singleton
-                ) { inbound, outbound in
+                try await withTestHTTP3Client(ipAddress: "127.0.0.1", port: port, trustRootsPEMPath: caCertPath) { inbound, outbound in
                     try await outbound.write(.head(.init(method: .get, scheme: "https", authority: "127.0.0.1:\(port)", path: "/version")))
                     try await outbound.write(.end(nil))
 
@@ -840,51 +852,6 @@ struct ServerTLSTests {
 }
 
 // MARK: - Helpers
-
-/// The long-lived self-signed certificate used by the TLS tests.
-///
-/// `CN=localhost`, with `DNS:localhost` and `IP:127.0.0.1` subject alternative names, valid until
-/// 2126. The SANs are what allow the tests to use full hostname verification rather than weakening
-/// the client; the older `expired.crt` fixture has no SANs and expired in 2022.
-private struct TestCredentials {
-    let certificatePath: String
-    let privateKeyPath: String
-    let certificate: Certificate
-    let privateKey: Certificate.PrivateKey
-    let nioCertificate: NIOSSLCertificate
-
-    static func localhost() throws -> Self {
-        let certificateURL = try #require(Bundle.module.url(forResource: "localhost", withExtension: "crt"))
-        let privateKeyURL = try #require(Bundle.module.url(forResource: "localhost", withExtension: "key"))
-        let certificatePEM = try String(contentsOf: certificateURL, encoding: .utf8)
-        let privateKeyPEM = try String(contentsOf: privateKeyURL, encoding: .utf8)
-
-        return Self(
-            certificatePath: certificateURL.path,
-            privateKeyPath: privateKeyURL.path,
-            certificate: try Certificate(pemEncoded: certificatePEM),
-            privateKey: try Certificate.PrivateKey(pemEncoded: privateKeyPEM),
-            nioCertificate: try NIOSSLCertificate(bytes: Array(certificatePEM.utf8), format: .pem)
-        )
-    }
-
-    #if UnstableHTTP3
-    static func http3() throws -> Self {
-        let certificateURL = try #require(Bundle.module.url(forResource: "http3", withExtension: "crt"))
-        let privateKeyURL = try #require(Bundle.module.url(forResource: "http3", withExtension: "key"))
-        let certificatePEM = try String(contentsOf: certificateURL, encoding: .utf8)
-        let privateKeyPEM = try String(contentsOf: privateKeyURL, encoding: .utf8)
-
-        return Self(
-            certificatePath: certificateURL.path(),
-            privateKeyPath: privateKeyURL.path(),
-            certificate: try Certificate(pemEncoded: certificatePEM),
-            privateKey: try Certificate.PrivateKey(pemEncoded: privateKeyPEM),
-            nioCertificate: try NIOSSLCertificate(bytes: Array(certificatePEM.utf8), format: .pem)
-        )
-    }
-    #endif
-}
 
 /// Generate a self-signed localhost certificate with SANs for hostname verification.
 private struct SelfSignedCredentials {

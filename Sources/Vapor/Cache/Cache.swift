@@ -18,7 +18,7 @@ extension Cache {
     }
 
     /// Set a cache value with no expiration time.
-    func set<T>(_ key: String, to value: T?) async throws where T: Encodable & Sendable {
+    public func set<T>(_ key: String, to value: T?) async throws where T: Encodable & Sendable {
         return try await self.set(key, to: value, expiresIn: nil)
     }
 
