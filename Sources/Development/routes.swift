@@ -7,10 +7,6 @@ import Vapor
 import VaporMacros
 import _NIOFileSystem
 
-#if WebSockets
-import DevelopmentChat
-#endif
-
 struct Creds: Content {
     var email: String
     var password: String
@@ -62,7 +58,14 @@ func routes(_ app: Application) async throws {
 
     #if WebSockets
     // Open /chat twice. Each participant receives "ready" followed by messages from the room.
-    try registerChat(app)
+    let room = WebSocket.Group<UUID>()
+    var chat = WebSocket.Configuration(maxMessageSize: 4096)
+    chat.writeTimeout = .seconds(5)
+    try app.webSocket("chat", configuration: chat) { _, input, output in
+        try await room.join(UUID(), input: input, output: output, onJoin: { try await $0.send("ready") }) { message in
+            if case .text = message { await room.broadcast(message) }
+        }
+    }
 
     // Autobahn expects an exact echo, including empty messages and the text "close".
     // Both directions allow the largest test payload. The pending queue keeps its default budget.
