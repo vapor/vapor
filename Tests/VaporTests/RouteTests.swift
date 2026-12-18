@@ -4,10 +4,6 @@ import Testing
 import Vapor
 import VaporTesting
 
-#if WebSockets
-import NIOHTTP1
-#endif
-
 #if canImport(FoundationEssentials)
 import FoundationEssentials
 #else
@@ -490,12 +486,8 @@ struct RouteTests {
             }
 
             try await withRunningServer(app) { port in
-                try await TestWebSocketClient.withWebSocket(port: port, path: "/chat/lobby") { socket in
-                    #expect(socket.handshake.headers["X-Room"] == ["lobby"])
-                    let message = try await socket.next()
-                    #expect(message == .text("lobby"))
-                    try await socket.close()
-                }
+                let head = try await RawTestConnection.checkUpgrade(port: port, path: "/chat/lobby", reply: "lobby")
+                #expect(head.lowercased().contains("\r\nx-room: lobby\r\n"))
             }
         }
     }

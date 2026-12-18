@@ -1,8 +1,10 @@
 #if WebSockets
+import NIOWebSocket
 import RoutingKit
 import Testing
 import Vapor
 import VaporTesting
+import WSClient
 
 @Suite(.timeLimit(.minutes(1)))
 struct WebSocketMiddlewareScopeTests {
@@ -53,14 +55,15 @@ struct WebSocketMiddlewareScopeTests {
                 )
             }
             try await withRunningServer(app) { port in
-                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/awaited") { peer in
-                    let route = try await peer.next()
-                    let child = try await peer.next()
-                    let close = try await peer.next()
-                    try await peer.close()
-                    return [route, child, close]
+                let close = try await withWebSocket(port: port, path: "/awaited") { messages, _ in
+                    let message1 = try await messages.next(isolation: #isolation)
+                    #expect(message1 == .text("route inside"))
+                    let message2 = try await messages.next(isolation: #isolation)
+                    #expect(message2 == .text("child inside"))
+                    let end = try await messages.next(isolation: #isolation)
+                    #expect(end == nil)
                 }
-                #expect(events == [.text("route inside"), .text("child inside"), .close(code: 1000)])
+                #expect(close?.closeCode == .normalClosure)
             }
         }
     }
@@ -73,12 +76,13 @@ struct WebSocketMiddlewareScopeTests {
                 try await output.send(ScopeMiddleware.inside ? "inside" : "outside")
             }
             try await withRunningServer(app) { port in
-                let reply = try await TestWebSocketClient.withWebSocket(port: port, path: "/scope") { peer in
-                    let reply = try await peer.next()
-                    try await peer.close()
-                    return reply
+                let close = try await withWebSocket(port: port, path: "/scope") { messages, _ in
+                    let message = try await messages.next(isolation: #isolation)
+                    #expect(message == .text("outside"))
+                    let end = try await messages.next(isolation: #isolation)
+                    #expect(end == nil)
                 }
-                #expect(reply == .text("outside"))
+                #expect(close?.closeCode == .normalClosure)
             }
         }
     }
@@ -92,12 +96,13 @@ struct WebSocketMiddlewareScopeTests {
                 try await output.send(ScopeMiddleware.inside ? "inside" : "outside")
             }
             try await withRunningServer(app) { port in
-                let reply = try await TestWebSocketClient.withWebSocket(port: port, path: "/legacy") { peer in
-                    let reply = try await peer.next()
-                    try await peer.close()
-                    return reply
+                let close = try await withWebSocket(port: port, path: "/legacy") { messages, _ in
+                    let message = try await messages.next(isolation: #isolation)
+                    #expect(message == .text("outside"))
+                    let end = try await messages.next(isolation: #isolation)
+                    #expect(end == nil)
                 }
-                #expect(reply == .text("outside"))
+                #expect(close?.closeCode == .normalClosure)
             }
         }
     }

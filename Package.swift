@@ -114,6 +114,9 @@ let package = Package(
             traits: [.defaults, .trait(name: "HTTP3", condition: .when(traits: ["UnstableHTTP3"]))]
         ),
 
+        // Independent WebSocket client for integration tests
+        .package(url: "https://github.com/hummingbird-project/swift-websocket.git", from: "1.6.2"),
+
         // HTTP/3 and QUIC support for SwiftNIO - used for testing
         .package(url: "https://github.com/apple/swift-nio-http3.git", .upToNextMinor(from: "0.6.0")),
         .package(url: "https://github.com/apple/swift-nio-quic.git", .upToNextMinor(from: "0.8.0")),
@@ -255,6 +258,7 @@ let package = Package(
                 .product(name: "NIOHTTP3", package: "swift-nio-http3", condition: .when(traits: ["UnstableHTTP3"])),
                 .product(name: "NIOQUIC", package: "swift-nio-quic", condition: .when(traits: ["UnstableHTTP3"])),
                 .product(name: "NIOWebSocket", package: "swift-nio", condition: .when(traits: ["WebSockets"])),
+                .product(name: "WSClient", package: "swift-websocket", condition: .when(traits: ["WebSockets"])),
                 .product(name: "NIOHTTPTypes", package: "swift-nio-extras"),
             ],
             resources: [

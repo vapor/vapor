@@ -74,7 +74,7 @@ The echo route raises both incoming and outgoing message limits to 16 MiB. The i
 
 All routes use the same reader. It processes control frames while the route is busy, until the inbox holds eight messages or lacks space for another maximum-size message. The echo route awaits each send before asking for more input. On a peer Close or a protocol error, the reader allows up to 250 ms (capped by `closeTimeout`) for replies to earlier messages.
 
-Autobahn 25.10.1 always labels three cases informational. The Swift test `WebSocketTests.orderedEcho` checks the corresponding frame order and close codes.
+Autobahn 25.10.1 always labels three cases informational. In Swift HTTP Server, `WebSocketProtocolTests.orderedEcho` checks the corresponding frame order and close codes.
 
 - **7.1.6** sends two text messages, a Close and a Ping. Vapor echoes the 256 KiB message and `Hello World!` in order, then sends Close 1000. The case's expected event list includes only `Hello World!`, so the report says the events differ. The wire log shows both echoes.
 - **7.13.1 and 7.13.2** send invalid close codes 5000 and 65535. Vapor replies with Close 1002 (protocol error) in both cases.

@@ -1,8 +1,10 @@
 #if WebSockets
+import NIOWebSocket
 import RoutingKit
 import Testing
 import Vapor
 import VaporTesting
+import WSClient
 
 @Suite(.timeLimit(.minutes(1)))
 struct WebSocketStreamingTests {
@@ -36,11 +38,15 @@ struct WebSocketStreamingTests {
                 )
             }
             try await withRunningServer(app) { port in
-                try await TestWebSocketClient.withWebSocket(port: port, path: "/bytes") { peer in
-                    let replies = [try await peer.next(), try await peer.next(), try await peer.next()]
-                    #expect(replies == [.text("é"), .text("hello"), .close(code: 1000)])
-                    try await peer.close()
+                let close = try await withWebSocket(port: port, path: "/bytes") { messages, _ in
+                    let message1 = try await messages.next(isolation: #isolation)
+                    #expect(message1 == .text("é"))
+                    let message2 = try await messages.next(isolation: #isolation)
+                    #expect(message2 == .text("hello"))
+                    let end = try await messages.next(isolation: #isolation)
+                    #expect(end == nil)
                 }
+                #expect(close?.closeCode == .normalClosure)
             }
         }
     }
@@ -59,15 +65,13 @@ struct WebSocketStreamingTests {
                 #expect(close.code?.rawValue == 1000)
             }
             try await withRunningServer(app) { port in
-                try await TestWebSocketClient.withWebSocket(port: port, path: "/pull") { peer in
-                    try await peer.send(text: "")
-                    try await peer.send(text: "second")
-                    let replies = [try await peer.next(), try await peer.next()]
+                let close = try await withWebSocket(port: port, path: "/pull") { messages, writer in
+                    try await writer.write(.text(""))
+                    try await writer.write(.text("second"))
+                    let replies = [try await messages.next(isolation: #isolation), try await messages.next(isolation: #isolation)]
                     #expect(replies == [.text(""), .text("second")])
-                    try await peer.close()
-                    let end = try await peer.next()
-                    #expect(end == .close(code: 1000))
                 }
+                #expect(close?.closeCode == .normalClosure)
             }
         }
     }
@@ -87,15 +91,15 @@ struct WebSocketStreamingTests {
                 }
             }
             try await withRunningServer(app) { port in
-                let events = try await TestWebSocketClient.withWebSocket(port: port, path: "/echo") { peer in
-                    try await peer.send(text: "hello")
-                    let reply = try await peer.next()
-                    try await peer.send(text: "quit")
-                    let close = try await peer.next()
-                    try await peer.close()
-                    return [reply, close, try await peer.next()]
+                let close = try await withWebSocket(port: port, path: "/echo") { messages, writer in
+                    try await writer.write(.text("hello"))
+                    let reply = try await messages.next(isolation: #isolation)
+                    #expect(reply == .text("hello"))
+                    try await writer.write(.text("quit"))
+                    let end = try await messages.next(isolation: #isolation)
+                    #expect(end == nil)
                 }
-                #expect(events == [.text("hello"), .close(code: 1000), nil])
+                #expect(close?.closeCode == .normalClosure)
             }
         }
     }
@@ -125,15 +129,15 @@ struct WebSocketStreamingTests {
                 )
             }
             try await withRunningServer(app) { port in
-                let replies = try await TestWebSocketClient.withWebSocket(port: port, path: "/chat") { peer in
-                    try await peer.send(text: "join")
-                    let ready = try await peer.next()
-                    try await peer.send(text: "echo")
-                    let echo = try await peer.next()
-                    try await peer.close()
-                    return [ready, echo, try await peer.next()]
+                let close = try await withWebSocket(port: port, path: "/chat") { messages, writer in
+                    try await writer.write(.text("join"))
+                    let ready = try await messages.next(isolation: #isolation)
+                    #expect(ready == .text("ready"))
+                    try await writer.write(.text("echo"))
+                    let echo = try await messages.next(isolation: #isolation)
+                    #expect(echo == .text("echo"))
                 }
-                #expect(replies == [.text("ready"), .text("echo"), .close(code: 1000)])
+                #expect(close?.closeCode == .normalClosure)
                 var order: [String] = []
                 for await event in events { order.append(event) }
                 #expect(order == ["cancelled", "returned"])
@@ -168,16 +172,24 @@ struct WebSocketStreamingTests {
                 )
             }
             try await withRunningServer(app) { port in
-                try await TestWebSocketClient.withWebSocket(port: port, path: "/events") { peer in
-                    let greetings = [try await peer.next(), try await peer.next()]
-                    #expect(greetings.contains(.text("left")))
-                    #expect(greetings.contains(.text("right")))
-                    if cleanClose {
-                        try await peer.close()
-                        let close = try await peer.next()
-                        #expect(close == .close(code: 1000))
+                if cleanClose {
+                    let close = try await withWebSocket(port: port, path: "/events") { messages, _ in
+                        let greetings = [try await messages.next(isolation: #isolation), try await messages.next(isolation: #isolation)]
+                        #expect(greetings.contains(.text("left")))
+                        #expect(greetings.contains(.text("right")))
                     }
-                    // Otherwise close the transport without a WebSocket Close.
+                    #expect(close?.closeCode == .normalClosure)
+                } else {
+                    // Drop TCP after both producers start, bypassing WSClient's automatic Close.
+                    try await RawTestConnection.withConnection(port: port) { connection in
+                        try await connection.send(RawTestConnection.handshake(path: "/events"))
+                        let head = try await connection.readHead()
+                        try #require(head.hasPrefix("HTTP/1.1 101 "))
+                        let left: [UInt8] = [0x81, 4] + Array("left".utf8)
+                        let right: [UInt8] = [0x81, 5] + Array("right".utf8)
+                        let greetings = try await connection.read(count: left.count + right.count)
+                        #expect(greetings == left + right || greetings == right + left)
+                    }
                 }
                 var order: [String] = []
                 for await event in events { order.append(event) }
@@ -206,12 +218,11 @@ struct WebSocketStreamingTests {
                 )
             }
             try await withRunningServer(app) { port in
-                let close = try await TestWebSocketClient.withWebSocket(port: port, path: "/fail") { peer in
-                    let close = try await peer.next()
-                    try await peer.close()
-                    return close
+                let close = try await withWebSocket(port: port, path: "/fail") { messages, _ in
+                    let end = try await messages.next(isolation: #isolation)
+                    #expect(end == nil)
                 }
-                #expect(close == .close(code: 1011))
+                #expect(close?.closeCode == .unexpectedServerError)
             }
         }
     }
