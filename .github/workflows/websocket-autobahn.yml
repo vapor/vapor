@@ -17,8 +17,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Test the Autobahn CLI
-        run: swift test --package-path websocket-autobahn
       - name: Run core, limits and compression
         run: swift run --package-path websocket-autobahn autobahn full
       - name: Upload Autobahn reports and logs

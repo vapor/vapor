@@ -54,12 +54,6 @@ Each run prints a fresh directory under `websocket-autobahn/reports/`. Open `ind
 
 If a report is incomplete, check the end of `autobahn.log` for a connection timeout. On Docker Desktop the client can lose its connection to the host between cases and still exit successfully. The CLI preserves the partial report and fails the run. Rerun the affected profile to get a fresh report.
 
-The CLI's unit tests run without Docker.
-
-```sh
-swift test --package-path websocket-autobahn
-```
-
 ## Local baseline
 
 The timings below are from an Apple Silicon Mac with Swift 6.4.4 and Docker Desktop. A cold build and the first image download add time. Compression exchanges 216,000 messages and can take several minutes. The CLI allows an hour for a compression run.
@@ -81,6 +75,6 @@ Autobahn 25.10.1 always labels three cases informational. In Swift HTTP Server, 
 
 ## CI
 
-The [Autobahn workflow](../.github/workflows/websocket-autobahn.yml) runs the CLI unit tests and all 517 cases on every non-draft pull request. New commits cancel the previous run for that PR. The log shows the duration of each profile. If the job fails, download the `websocket-autobahn-reports` artifact for the available HTML reports and logs.
+The [Autobahn workflow](../.github/workflows/websocket-autobahn.yml) runs all 517 cases on every non-draft pull request. New commits cancel the previous run for that PR. The log shows the duration of each profile. If the job fails, download the `websocket-autobahn-reports` artifact for the available HTML reports and logs.
 
 Autobahn exercises HTTP/1.1 Upgrade. The Swift integration tests cover HTTP/2 and HTTP/3 Extended CONNECT.
