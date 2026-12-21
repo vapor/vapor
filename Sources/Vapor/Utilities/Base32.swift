@@ -95,7 +95,7 @@ public enum Base32 {
 
         for (index, character) in Self.baseAlphabet.enumerated() {
             reverse[character] = numericCast(index)
-            reverse[character.uppercased().first!] = numericCast(index)
+            reverse[character.lowercased().first!] = numericCast(index)
         }
         reverse["0"] = reverse["O"]
         reverse["1"] = reverse["L"]

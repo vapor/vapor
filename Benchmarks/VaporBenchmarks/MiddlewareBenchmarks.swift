@@ -143,10 +143,10 @@ func middlewareBenchmarks() {
             preconditionFailure("Session creation must return a session cookie.")
         }
         let id = SessionID(string: cookie.string)
-        let stored = try await app.sessionDriver.readSession(id, for: request)
+        let stored = try await app.sessionDriver.readSession(id)
         precondition(stored?["visits"] == "1")
-        try await app.sessionDriver.deleteSession(id, for: request)
-        let deleted = try await app.sessionDriver.readSession(id, for: request)
+        try await app.sessionDriver.deleteSession(id)
+        let deleted = try await app.sessionDriver.readSession(id)
         precondition(deleted == nil, "Created sessions must not accumulate between samples.")
     } setup: {
         try await setUpApplication { app in
