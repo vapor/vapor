@@ -27,7 +27,11 @@ public struct RouteInfo: Sendable {
 
     /// The value stored under `key`, or `nil` if there isn't one.
     public subscript<Key: RouteInfoKey>(_ key: Key.Type) -> Key.Value? {
-        get { self.values[ObjectIdentifier(key)] as? Key.Value }
+        get {
+            // Unwrap first: casting a missing entry to an optional `Value` gives `.some(nil)`.
+            guard let value = self.values[ObjectIdentifier(key)] else { return nil }
+            return value as? Key.Value
+        }
         set { self.values[ObjectIdentifier(key)] = newValue }
     }
 

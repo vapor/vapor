@@ -606,6 +606,25 @@ struct RouteTests {
         #expect(info[VersionKey.self] == "v2")
     }
 
+    @Test("A key with an optional value reads as nil when missing, and keeps a stored nil")
+    func routeInfoOptionalValue() {
+        var info = RouteInfo()
+        #expect(info[FlagKey.self] == nil)
+
+        info[FlagKey.self] = true
+        #expect(info[FlagKey.self] == true)
+
+        // Storing `.some(nil)` is a value, not a removal.
+        info[FlagKey.self] = .some(nil)
+        #expect(info[FlagKey.self] != nil)
+        #expect(info[FlagKey.self] == .some(nil))
+        #expect(!info.isEmpty)
+
+        info[FlagKey.self] = nil
+        #expect(info[FlagKey.self] == nil)
+        #expect(info.isEmpty)
+    }
+
     @Test("Info given to on(_:_:) reaches the registered route, through path and middleware groups")
     func routeInfoReachesRegisteredRoute() async throws {
         var info = RouteInfo()
@@ -666,6 +685,11 @@ private enum OwnerKey: RouteInfoKey {
 /// Same value type as `OwnerKey`, to check keys don't mix.
 private enum VersionKey: RouteInfoKey {
     typealias Value = String
+}
+
+/// An optional value, which a lookup must not confuse with a missing one.
+private enum FlagKey: RouteInfoKey {
+    typealias Value = Bool?
 }
 
 private struct Outer: Middleware {
