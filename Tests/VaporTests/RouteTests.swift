@@ -586,4 +586,126 @@ struct RouteTests {
             }
         }
     }
+
+    // MARK: - Route info
+
+    @Test("Route info stores a value per key type")
+    func routeInfoStoresValuesByKey() {
+        var info = RouteInfo()
+        #expect(info.isEmpty)
+        #expect(info[OwnerKey.self] == nil)
+
+        info[OwnerKey.self] = "pets"
+        info[VersionKey.self] = "v2"
+        #expect(info[OwnerKey.self] == "pets")
+        #expect(info[VersionKey.self] == "v2")
+        #expect(!info.isEmpty)
+
+        info[OwnerKey.self] = nil
+        #expect(info[OwnerKey.self] == nil)
+        #expect(info[VersionKey.self] == "v2")
+    }
+
+    @Test("A key with an optional value reads as nil when missing, and keeps a stored nil")
+    func routeInfoOptionalValue() {
+        var info = RouteInfo()
+        #expect(info[FlagKey.self] == nil)
+
+        info[FlagKey.self] = true
+        #expect(info[FlagKey.self] == true)
+
+        // Storing `.some(nil)` is a value, not a removal.
+        info[FlagKey.self] = .some(nil)
+        #expect(info[FlagKey.self] != nil)
+        #expect(info[FlagKey.self] == .some(nil))
+        #expect(!info.isEmpty)
+
+        info[FlagKey.self] = nil
+        #expect(info[FlagKey.self] == nil)
+        #expect(info.isEmpty)
+    }
+
+    @Test("Info given to on(_:_:) reaches the registered route, through path and middleware groups")
+    func routeInfoReachesRegisteredRoute() async throws {
+        var info = RouteInfo()
+        info[OwnerKey.self] = "pets"
+        try await withApp { app in
+            app.grouped("api").grouped(Outer()).on(.get, "pets", info: info) { _ in "" }
+            let route = try #require(app.routes.all.first)
+            #expect(route.info[OwnerKey.self] == "pets")
+            #expect(route.path.map(\.description) == ["api", "pets"])
+        }
+    }
+
+    @Test("A route records the middleware it was grouped in, outermost first")
+    func routeRecordsMiddleware() async throws {
+        try await withApp { app in
+            app.grouped(Outer()).grouped(Inner(), Innermost()).get("grouped") { _ in "" }
+            app.get("plain") { _ in "" }
+
+            let grouped = try #require(app.routes.all.first { $0.path.string == "grouped" })
+            let middleware = try #require(grouped.info[RouteMiddlewareKey.self])
+            #expect(middleware.count == 3)
+            #expect(middleware[0] is Outer)
+            #expect(middleware[1] is Inner)
+            #expect(middleware[2] is Innermost)
+
+            let plain = try #require(app.routes.all.first { $0.path.string == "plain" })
+            #expect(plain.info[RouteMiddlewareKey.self] == nil)
+
+            // An empty group records nothing either.
+            app.group([any Middleware]()) { $0.get("empty") { _ in "" } }
+            let empty = try #require(app.routes.all.first { $0.path.string == "empty" })
+            #expect(empty.info[RouteMiddlewareKey.self] == nil)
+        }
+    }
+
+    @Test("A route records its handler's return type")
+    func routeRecordsResponseType() async throws {
+        try await withApp { app in
+            app.get("string") { _ in "" }
+            app.get("array") { _ in ["a", "b"] }
+            app.on(.post, "response") { _ in Response(status: .created) }
+            // Through the variadic `on`, which wraps the closure before the type is read.
+            app.on(.get, "status") { _ in HTTPResponse.Status.noContent }
+
+            let types = Dictionary(uniqueKeysWithValues: app.routes.all.map { ($0.path.string, $0.responseType) })
+            #expect(types["string"] == String.self)
+            #expect(types["array"] == [String].self)
+            #expect(types["response"] == Response.self)
+            #expect(types["status"] == HTTPResponse.Status.self)
+        }
+    }
+}
+
+private enum OwnerKey: RouteInfoKey {
+    typealias Value = String
+}
+
+/// Same value type as `OwnerKey`, to check keys don't mix.
+private enum VersionKey: RouteInfoKey {
+    typealias Value = String
+}
+
+/// An optional value, which a lookup must not confuse with a missing one.
+private enum FlagKey: RouteInfoKey {
+    typealias Value = Bool?
+}
+
+private struct Outer: Middleware {
+    func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+        try await next.respond(to: request)
+    }
+}
+
+private struct Inner: Middleware {
+    func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+        try await next.respond(to: request)
+    }
+}
+
+private struct Innermost: Middleware {
+    func respond(to request: Request, chainingTo next: any Responder) async throws -> Response {
+        try await next.respond(to: request)
+    }
 }

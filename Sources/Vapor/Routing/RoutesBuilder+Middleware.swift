@@ -59,6 +59,15 @@ extension RoutesBuilder {
     }
 }
 
+/// The middleware a route was grouped in, in the order a request passes through them: the
+/// outermost group's first, see ``Route/info``.
+///
+/// Only middleware the route was registered through, with `grouped(_:)` or `group(_:configure:)`,
+/// is recorded; the application's global middleware isn't.
+public enum RouteMiddlewareKey: RouteInfoKey {
+    public typealias Value = [any Middleware]
+}
+
 // MARK: Private
 
 /// Middleware grouping route.
@@ -79,6 +88,10 @@ private final class MiddlewareGroup: RoutesBuilder {
     func add(_ route: Route) {
         var route = route
         route.responder = self.middleware.makeResponder(chainingTo: route.responder)
+        // Inner groups add their routes first, so this group's middleware goes in front.
+        if !self.middleware.isEmpty {
+            route.info[RouteMiddlewareKey.self] = self.middleware + (route.info[RouteMiddlewareKey.self] ?? [])
+        }
         self.root.add(route)
     }
 }
