@@ -130,7 +130,7 @@ extension HTTPFields {
                             return true
                         }
 
-                        if value == "max-stale" {
+                        if str == "max-stale" {
                             cache.maxStale = .init()
                             return true
                         }
@@ -203,7 +203,7 @@ extension HTTPFields {
             if let new = newValue?.serialize() {
                 self[.cacheControl] = new
             } else {
-                self[.expires] = nil
+                self[.cacheControl] = nil
             }
         }
     }

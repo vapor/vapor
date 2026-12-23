@@ -154,4 +154,38 @@ class HTTPCacheTests {
         let cache = response.headers.cacheControl!
         #expect(cache.immutable == true)
     }
+
+    @Test("Test Setting Cache-Control to nil clears Cache-Control without clearing Expires")
+    func testSettingCacheControlToNil() {
+        let expires = "Sun, 06 Nov 1994 08:49:37 GMT"
+        var headers = HTTPFields()
+        headers[.cacheControl] = "max-age=60"
+        headers[.expires] = expires
+
+        headers.cacheControl = nil
+
+        #expect(headers[.cacheControl] == nil)
+        #expect(headers[.expires] == expires)
+    }
+
+    @Test("Test Max Stale Without Value Alongside Other Directives")
+    func testMaxStaleWithOtherDirectives() throws {
+        var headers = HTTPFields()
+        headers[.cacheControl] = "no-cache, max-stale"
+
+        let cache = try #require(headers.cacheControl)
+        #expect(cache.noCache == true)
+        #expect(cache.maxStale != nil)
+        #expect(cache.maxStale?.seconds == nil)
+    }
+
+    @Test("Test Max Stale Without Value Case and Whitespace Insensitive")
+    func testMaxStaleCaseAndWhitespace() throws {
+        var headers = HTTPFields()
+        headers[.cacheControl] = " MAX-STALE "
+
+        let cache = try #require(headers.cacheControl)
+        #expect(cache.maxStale != nil)
+        #expect(cache.maxStale?.seconds == nil)
+    }
 }
