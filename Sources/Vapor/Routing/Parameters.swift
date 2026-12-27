@@ -10,28 +10,19 @@ import Foundation
 ///
 /// After this struct has been filled with parameter values, you can fetch
 /// them out by name using ``get(_:)`` or ``get(_:as:)``.
-///
-///     let postID = parameters.get("post_id")
-///
 public struct Parameters: Sendable {
-    /// Internal storage.
     private var values: [String: String]
     private var catchall: [String]
 
-    /// The configured logger.
     public let logger: Logger
 
     /// Return a list of all parameter names which were captured. Does not include values listed in the catchall.
     public var allNames: Set<String> { .init(self.values.keys) }
 
-    /// Create a new `Parameters`.
     public init() {
         self.init(nil)
     }
 
-    /// Create a new `Parameters`.
-    ///
-    /// - Parameter logger: The logger to be used. If none is provided, a default one will be created.
     public init(_ logger: Logger?) {
         self.values = [:]
         self.catchall = []
@@ -46,11 +37,6 @@ public struct Parameters: Sendable {
 
     /// Grabs the named parameter from the parameter bag.
     ///
-    /// For example `GET /posts/:post_id/comments/:comment_id` would be fetched using:
-    ///
-    ///     let postID = parameters.get("post_id")
-    ///     let commentID = parameters.get("comment_id")
-    ///
     /// - Parameter name: The name of the parameter to retrieve.
     /// - Returns: The value of the parameter, if it exists.
     public func get(_ name: String) -> String? {
@@ -59,12 +45,6 @@ public struct Parameters: Sendable {
 
     /// Grabs the named parameter from the parameter bag, casting it to
     /// a `LosslessStringConvertible` type.
-    ///
-    /// For example `GET /posts/:post_id/comments/:comment_id`
-    /// would be fetched using:
-    ///
-    ///     let postID = parameters.get("post_id", as: Int.self)
-    ///     let commentID = parameters.get("comment_id", as: Int.self)
     ///
     /// - Parameters:
     ///   - name: The name of the parameter to retrieve.
@@ -76,8 +56,6 @@ public struct Parameters: Sendable {
 
     /// Adds a new parameter value to the bag.
     ///
-    /// > Note: The value will be percent-decoded.
-    ///
     /// - Parameters:
     ///   - name: Unique parameter name.
     ///   - value: Value (percent-encoded if necessary).
@@ -86,17 +64,6 @@ public struct Parameters: Sendable {
     }
 
     /// Fetches the components matched by `catchall` (`**`).
-    ///
-    /// If the route doesn't hit `catchall`, it'll return `[]`.
-    ///
-    /// You can judge whether `catchall` is hit using:
-    ///
-    ///     let matched = parameters.getCatchall()
-    ///     guard matched.count != 0 else {
-    ///         // not hit
-    ///     }
-    ///
-    /// > Note: The value will be percent-decoded.
     ///
     /// - Returns: The path components matched.
     public func getCatchall() -> [String] {

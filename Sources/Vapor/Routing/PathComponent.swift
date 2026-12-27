@@ -19,9 +19,6 @@ public enum PathComponent: ExpressibleByStringInterpolation, CustomStringConvert
     /// The template is the original string representation of the partial parameter.
     /// The components are the constant parts of the partial parameter.
     /// The parameters are the dynamic parts of the partial parameter.
-    ///
-    /// For example, the path component `:user-{id}-details` would be represented as
-    /// `partialParameter(template: "user-{id}-details", components: ["user-", "-details"], parameters: ["id"])`.
     case partialParameter(template: String, components: [Substring], parameters: [Substring])
 
     /// A dynamic parameter component with discarded value.
@@ -40,7 +37,6 @@ public enum PathComponent: ExpressibleByStringInterpolation, CustomStringConvert
     /// Represented as `**`.
     case catchall
 
-    // See `ExpressibleByStringLiteral.init(stringLiteral:)`.
     public init(stringLiteral value: String) {
         if value.starts(with: ":") && value.firstIndex(of: "{") != nil {
             var components: [Substring] = []
@@ -80,7 +76,6 @@ public enum PathComponent: ExpressibleByStringInterpolation, CustomStringConvert
         }
     }
 
-    // See `CustomStringConvertible.description`.
     public var description: String {
         switch self {
         case .anything: "*"
@@ -93,17 +88,12 @@ public enum PathComponent: ExpressibleByStringInterpolation, CustomStringConvert
 }
 
 extension String {
-    /// Converts a string into an array of ``PathComponent``.
     public var pathComponents: [PathComponent] {
         self.split(separator: "/").map { .init(stringLiteral: .init($0)) }
     }
 }
 
 extension Sequence where Element == PathComponent {
-    /// Converts an array of ``PathComponent`` into a readable path string.
-    ///
-    ///     galaxies/:galaxyID/planets
-    ///
     public var string: String {
         self.map(\.description).joined(separator: "/")
     }
