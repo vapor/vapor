@@ -5,7 +5,6 @@ import Logging
 import NIOCore
 import NIOHTTP1
 import NIOPosix
-import RoutingKit
 import Synchronization
 import Testing
 import Vapor

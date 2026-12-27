@@ -1,5 +1,4 @@
 public import HTTPTypes
-public import RoutingKit
 
 public struct Route: CustomStringConvertible, Sendable {
     public var method: HTTPRequest.Method

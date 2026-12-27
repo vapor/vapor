@@ -1,5 +1,4 @@
 #if Compression
-import RoutingKit
 @testable import Vapor
 import VaporTesting
 import HTTPTypes

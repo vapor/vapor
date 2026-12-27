@@ -6,7 +6,6 @@ import NIOCore
 import NIOFoundationEssentialsCompat
 import NIOHTTP1
 import NIOHTTPTypesHTTP1
-import RoutingKit
 import Synchronization
 import Testing
 import Vapor

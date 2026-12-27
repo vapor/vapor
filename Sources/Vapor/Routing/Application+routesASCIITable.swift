@@ -1,5 +1,4 @@
 import HTTPTypes
-import RoutingKit
 
 extension Application {
     /// Returns all routes registered to the `Application`'s `Router` in an ASCII-formatted table `String`.

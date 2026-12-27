@@ -2,7 +2,6 @@ import AsyncHTTPClient
 import HTTPTypes
 import InMemoryLogging
 import Logging
-import RoutingKit
 import Synchronization
 import Testing
 import Vapor

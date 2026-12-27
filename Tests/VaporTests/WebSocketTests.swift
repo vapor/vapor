@@ -4,7 +4,6 @@ import Vapor
 import Testing
 // Disable until we need it
 //import WebSocketKit
-import RoutingKit
 
 @Suite("Websocket Tests", .disabled())
 struct WebSocketTests {

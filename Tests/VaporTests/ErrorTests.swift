@@ -1,7 +1,6 @@
 import HTTPTypes
 import InMemoryLogging
 import Logging
-import RoutingKit
 import Testing
 import Vapor
 import VaporTesting

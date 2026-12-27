@@ -38,7 +38,7 @@ package struct DefaultResponder: Responder {
                 case .constant(let string): string != ""
                 default: true
                 }
-            }
+            }.map(\.routingKitPathComponent)
 
             routerBuilder.register(cached, at: [.constant(route.method.rawValue)] + path)
         }
@@ -48,7 +48,7 @@ package struct DefaultResponder: Responder {
 
     // See `Responder.respond(to:)`
     package func respond(to request: Request) async throws -> Response {
-        var parameters = Parameters()
+        var parameters = RoutingKit.Parameters()
         guard
             let cachedRoute = self.getRoute(
                 method: request.method,
@@ -59,7 +59,7 @@ package struct DefaultResponder: Responder {
             return try await self.notFoundResponder.respond(to: request)
         }
         return try await cachedRoute.responder.respond(
-            to: Request(request, route: cachedRoute.route, parameters: parameters)
+            to: Request(request, route: cachedRoute.route, parameters: Parameters(parameters))
         )
     }
 
@@ -67,7 +67,7 @@ package struct DefaultResponder: Responder {
     private func getRoute(
         method: HTTPRequest.Method,
         path: String,
-        parameters: inout Parameters
+        parameters: inout RoutingKit.Parameters
     ) -> CachedRoute? {
         let pathComponents =
             path
@@ -76,7 +76,7 @@ package struct DefaultResponder: Responder {
 
         // If it's a HEAD request and a HEAD route exists, return that route...
         if method == .head {
-            var headParameters = Parameters()
+            var headParameters = RoutingKit.Parameters()
             if let route = self.router.route(
                 path: [HTTPRequest.Method.head.rawValue] + pathComponents,
                 parameters: &headParameters
@@ -89,7 +89,7 @@ package struct DefaultResponder: Responder {
         // ...otherwise forward HEAD requests to GET route
         let resolvedMethod = (method == .head) ? .get : method
 
-        var routeParameters = Parameters()
+        var routeParameters = RoutingKit.Parameters()
         guard
             let route = self.router.route(
                 path: [resolvedMethod.rawValue] + pathComponents,
@@ -120,5 +120,33 @@ extension RouteNotFound: AbortError {
 extension RouteNotFound: DebuggableError {
     public var logLevel: Logger.Level {
         .debug
+    }
+}
+
+extension PathComponent {
+    fileprivate var routingKitPathComponent: RoutingKit.PathComponent {
+        switch self {
+        case .constant(let value):
+            .constant(value)
+        case .parameter(let name):
+            .parameter(name)
+        case .partialParameter(let template, let components, let parameters):
+            .partialParameter(template: template, components: components, parameters: parameters)
+        case .anything:
+            .anything
+        case .catchall:
+            .catchall
+        }
+    }
+}
+
+extension Parameters {
+    fileprivate init(_ parameters: RoutingKit.Parameters) {
+        var values: [String: String] = [:]
+        values.reserveCapacity(parameters.allNames.count)
+        for name in parameters.allNames {
+            values[name] = parameters.get(name)
+        }
+        self.init(values: values, catchall: parameters.getCatchall(), logger: Logger(label: "codes.vapor.routing"))
     }
 }

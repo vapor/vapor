@@ -4,7 +4,6 @@ import NIOCore
 import HTTPTypes
 // Disable until we need it
 //import WebSocketKit
-import RoutingKit
 #if canImport(FoundationEssentials)
 import FoundationEssentials
 #else
