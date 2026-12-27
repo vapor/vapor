@@ -2,7 +2,6 @@
 import AsyncHTTPClient
 import Foundation
 import HTTPTypes
-import RoutingKit
 import Testing
 import Vapor
 import VaporTesting

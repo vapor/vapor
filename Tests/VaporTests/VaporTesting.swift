@@ -1,6 +1,5 @@
 import AsyncHTTPClient
 import HTTPTypes
-import RoutingKit
 import Synchronization
 import Testing
 import Vapor

@@ -1,6 +1,5 @@
 import HTTPTypes
 import Logging
-public import RoutingKit
 
 extension Parameters {
     /// Grabs the named parameter from the parameter bag.

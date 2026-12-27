@@ -5,7 +5,6 @@ import Logging
 import NIOCore
 import NIOHTTP1
 import NIOHTTPTypesHTTP1
-import RoutingKit
 import ServiceLifecycle
 import SwiftASN1
 import Synchronization

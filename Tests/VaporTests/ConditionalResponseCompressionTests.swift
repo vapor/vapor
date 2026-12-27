@@ -1,5 +1,4 @@
 #if Compression
-import RoutingKit
 #if canImport(FoundationEssentials)
 import FoundationEssentials
 #else

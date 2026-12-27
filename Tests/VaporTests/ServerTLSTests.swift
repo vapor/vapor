@@ -8,7 +8,6 @@ import NIOCore
 import NIOHTTP1
 import NIOPosix
 import NIOSSL
-import RoutingKit
 import ServiceLifecycle
 import SwiftASN1
 import Synchronization

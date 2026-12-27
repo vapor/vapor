@@ -6,7 +6,6 @@ import Logging
 import NIOCore
 import NIOHTTP1
 import NIOPosix
-import RoutingKit
 import ServiceLifecycle
 import Synchronization
 import Testing

@@ -4,7 +4,6 @@ import HTTPTypes
 import Logging
 import NIOFoundationEssentialsCompat
 import NIOHTTP1
-import RoutingKit
 import ServiceLifecycle
 import Testing
 import Vapor
