@@ -123,3 +123,13 @@ private struct ValidationsExecutor: Decodable {
         self.results = try explicitValidations.validate(decoder)
     }
 }
+
+/// Runs ``Validatable`` validations and decodes the value in a single decoder pass.
+internal struct ValidatingDecodeExecutor<D: Decodable & Validatable>: Decodable {
+    let result: D
+
+    init(from decoder: any Decoder) throws {
+        try D.validations().validate(decoder).assert()
+        self.result = try D(from: decoder)
+    }
+}
