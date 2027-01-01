@@ -62,6 +62,113 @@ extension ContentContainer {
         return content
     }
 
+    /// Use the default decoder for the container's ``contentType`` to read and optionally validate
+    /// a value of type `D` from the container.
+    ///
+    /// When `validate` is `true`, ``Validatable`` validations run in the same decoder pass before
+    /// `D` is decoded.
+    ///
+    /// - Parameters:
+    ///   - decodable: The type to decode.
+    ///   - validate: Whether to run ``Validatable/validations(_:)`` before decoding.
+    public func decode<D: Decodable & Validatable>(_ decodable: D.Type, validate: Bool) async throws -> D {
+        if validate {
+            return try await self.decode(D.self, using: self.configuredDecoder(), validate: true)
+        }
+        return try await self.decode(D.self)
+    }
+
+    /// Use the default decoder for the container's ``contentType`` to read and optionally validate
+    /// a value of type `C` from the container.
+    ///
+    /// When `validate` is `true`, ``Validatable`` validations run in the same decoder pass before
+    /// `C` is decoded and before ``Content/afterDecode()`` is called.
+    ///
+    /// - Note: The ``Content/defaultContentType-9sljl`` of `C` is ignored.
+    /// - Parameters:
+    ///   - content: The content type to decode.
+    ///   - validate: Whether to run ``Validatable/validations(_:)`` before decoding.
+    public func decode<C: Content & Validatable>(_ content: C.Type, validate: Bool) async throws -> C {
+        if validate {
+            return try await self.decode(C.self, using: self.configuredDecoder(), validate: true)
+        }
+        return try await self.decode(C.self)
+    }
+
+    /// Use the default configured decoder for the ``contentType`` parameter to read and optionally
+    /// validate a value of type `D` from the container.
+    ///
+    /// When `validate` is `true`, ``Validatable`` validations run in the same decoder pass before
+    /// `D` is decoded.
+    ///
+    /// - Parameters:
+    ///   - decodable: The type to decode.
+    ///   - contentType: The media type whose configured decoder should be used.
+    ///   - validate: Whether to run ``Validatable/validations(_:)`` before decoding.
+    public func decode<D: Decodable & Validatable>(_ decodable: D.Type, as contentType: HTTPMediaType, validate: Bool) async throws -> D {
+        if validate {
+            return try await self.decode(D.self, using: self.configuredDecoder(for: contentType), validate: true)
+        }
+        return try await self.decode(D.self, as: contentType)
+    }
+
+    /// Use the default configured decoder for the ``contentType`` parameter to read and optionally
+    /// validate a value of type `C` from the container.
+    ///
+    /// When `validate` is `true`, ``Validatable`` validations run in the same decoder pass before
+    /// `C` is decoded and before ``Content/afterDecode()`` is called.
+    ///
+    /// - Note: The ``Content/defaultContentType-9sljl`` of `C` is ignored.
+    /// - Parameters:
+    ///   - content: The content type to decode.
+    ///   - contentType: The media type whose configured decoder should be used.
+    ///   - validate: Whether to run ``Validatable/validations(_:)`` before decoding.
+    public func decode<C: Content & Validatable>(_ content: C.Type, as contentType: HTTPMediaType, validate: Bool) async throws -> C {
+        if validate {
+            return try await self.decode(C.self, using: self.configuredDecoder(for: contentType), validate: true)
+        }
+        return try await self.decode(C.self, as: contentType)
+    }
+
+    /// Use the provided ``ContentDecoder`` to read and optionally validate a value of type `D` from
+    /// the container.
+    ///
+    /// When `validate` is `true`, ``Validatable`` validations run in the same decoder pass before
+    /// `D` is decoded.
+    ///
+    /// - Parameters:
+    ///   - decodable: The type to decode.
+    ///   - decoder: The content decoder to use.
+    ///   - validate: Whether to run ``Validatable/validations(_:)`` before decoding.
+    public func decode<D: Decodable & Validatable>(_ decodable: D.Type, using decoder: any ContentDecoder, validate: Bool) async throws -> D
+    {
+        if validate {
+            return try await self.decode(ValidatingDecodeExecutor<D>.self, using: decoder).result
+        }
+        return try await self.decode(D.self, using: decoder)
+    }
+
+    /// Use the provided ``ContentDecoder`` to read and optionally validate a value of type `C` from
+    /// the container.
+    ///
+    /// When `validate` is `true`, ``Validatable`` validations run in the same decoder pass before
+    /// `C` is decoded and before ``Content/afterDecode()`` is called.
+    ///
+    /// - Parameters:
+    ///   - content: The content type to decode.
+    ///   - decoder: The content decoder to use.
+    ///   - validate: Whether to run ``Validatable/validations(_:)`` before decoding.
+    public func decode<C: Content & Validatable>(_ content: C.Type, using decoder: any ContentDecoder, validate: Bool) async throws -> C {
+        var decoded: C
+        if validate {
+            decoded = try await self.decode(ValidatingDecodeExecutor<C>.self, using: decoder).result
+        } else {
+            decoded = try await self.decode(C.self, using: decoder)
+        }
+        try decoded.afterDecode()
+        return decoded
+    }
+
     // MARK: - Encoding helpers
 
     /// Serialize a ``Content`` object to the container as its default content type.

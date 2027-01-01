@@ -985,6 +985,361 @@ struct ValidationTests {
                 == "Something went wrong with the provided data, The provided name is invalid, A provided hobby value was not alphanumeric, A provided hobby value was empty"
         )
     }
+
+    @Test("Decode Content with opt-in validation", .bug("https://github.com/vapor/vapor/issues/2673"))
+    func testDecodeContentValidateOption() async throws {
+        struct CreateUser: Content, Validatable, Equatable {
+            var name: String
+            var age: Int
+            var didRunAfterDecode: Bool?
+
+            static func validations(_ validations: inout Validations) {
+                validations.add("name", as: String.self, is: .count(5...) && .alphanumeric)
+                validations.add("age", as: Int.self, is: .range(18...))
+            }
+
+            mutating func afterDecode() throws {
+                self.didRunAfterDecode = true
+            }
+        }
+
+        // Valid payload succeeds and runs afterDecode()
+        var validRequest = Request(collectedBody: Data(#"{"name":"Vapor","age":21}"#.utf8))
+        validRequest.headers.contentType = .json
+        let validUser = try await validRequest.content.decode(CreateUser.self, validate: true)
+        #expect(validUser == CreateUser(name: "Vapor", age: 21, didRunAfterDecode: true))
+
+        // Invalid payload throws ValidationsError
+        var invalidRequest = Request(collectedBody: Data(#"{"name":"abc","age":10}"#.utf8))
+        invalidRequest.headers.contentType = .json
+        let error = await #expect(throws: ValidationsError.self) {
+            _ = try await invalidRequest.content.decode(CreateUser.self, validate: true)
+        }
+        #expect(error?.failures.count == 2)
+        #expect(error?.description.contains("name is less than minimum of 5 character(s)") == true)
+        #expect(error?.description.contains("age is less than minimum of 18") == true)
+
+        // validate: false skips validation and still runs afterDecode()
+        var skippedRequest = Request(collectedBody: Data(#"{"name":"abc","age":10}"#.utf8))
+        skippedRequest.headers.contentType = .json
+        let skippedUser = try await skippedRequest.content.decode(CreateUser.self, validate: false)
+        #expect(skippedUser == CreateUser(name: "abc", age: 10, didRunAfterDecode: true))
+
+        // Existing decode(_:) overload without validate: stays unambiguous and skips validation
+        var defaultRequest = Request(collectedBody: Data(#"{"name":"abc","age":10}"#.utf8))
+        defaultRequest.headers.contentType = .json
+        let defaultUser = try await defaultRequest.content.decode(CreateUser.self)
+        #expect(defaultUser == CreateUser(name: "abc", age: 10, didRunAfterDecode: true))
+
+        // Route integration returns HTTP 400 Bad Request on validation failure
+        try await withApp { app in
+            app.post("users") { req async throws -> HTTPResponse.Status in
+                _ = try await req.content.decode(CreateUser.self, validate: true)
+                return .created
+            }
+
+            try await app.testing { client in
+                let badRes = try await client.post("/users") { req in
+                    req.headers.contentType = .json
+                    req.body = .init(data: Data(#"{"name":"ab","age":12}"#.utf8))
+                }
+                #expect(badRes.status == .badRequest)
+                #expect(try await badRes.body.requireString().contains("name"))
+
+                let okRes = try await client.post("/users") { req in
+                    req.headers.contentType = .json
+                    req.body = .init(data: Data(#"{"name":"Vapor","age":21}"#.utf8))
+                }
+                #expect(okRes.status == .created)
+            }
+        }
+    }
+
+    @Test("Validation failure prevents afterDecode from running", .bug("https://github.com/vapor/vapor/issues/2673"))
+    func testValidationFailureSkipsAfterDecode() async throws {
+        struct ThrowingAfterDecode: Content, Validatable {
+            struct AfterDecodeCalled: Error {}
+
+            var name: String
+
+            static func validations(_ validations: inout Validations) {
+                validations.add("name", as: String.self, is: .count(5...))
+            }
+
+            mutating func afterDecode() throws {
+                throw AfterDecodeCalled()
+            }
+        }
+
+        var invalidRequest = Request(collectedBody: Data(#"{"name":"a"}"#.utf8))
+        invalidRequest.headers.contentType = .json
+        await #expect(throws: ValidationsError.self) {
+            _ = try await invalidRequest.content.decode(ThrowingAfterDecode.self, validate: true)
+        }
+
+        var validRequest = Request(collectedBody: Data(#"{"name":"Vapor"}"#.utf8))
+        validRequest.headers.contentType = .json
+        await #expect(throws: ThrowingAfterDecode.AfterDecodeCalled.self) {
+            _ = try await validRequest.content.decode(ThrowingAfterDecode.self, validate: true)
+        }
+
+        struct ThrowingInit: Content, Validatable {
+            struct InitCalled: Error {}
+
+            var name: String
+
+            init(from decoder: any Decoder) throws {
+                throw InitCalled()
+            }
+
+            static func validations(_ validations: inout Validations) {
+                validations.add("name", as: String.self, is: .count(5...))
+            }
+        }
+
+        var invalidInitRequest = Request(collectedBody: Data(#"{"name":"a"}"#.utf8))
+        invalidInitRequest.headers.contentType = .json
+        await #expect(throws: ValidationsError.self) {
+            _ = try await invalidInitRequest.content.decode(ThrowingInit.self, validate: true)
+        }
+
+        var validInitRequest = Request(collectedBody: Data(#"{"name":"Vapor"}"#.utf8))
+        validInitRequest.headers.contentType = .json
+        await #expect(throws: ThrowingInit.InitCalled.self) {
+            _ = try await validInitRequest.content.decode(ThrowingInit.self, validate: true)
+        }
+    }
+
+    @Test("Decode Decodable and Validatable with opt-in validation", .bug("https://github.com/vapor/vapor/issues/2673"))
+    func testDecodeDecodableValidateOption() async throws {
+        struct Payload: Decodable, Validatable, Equatable {
+            var code: String
+
+            static func validations(_ validations: inout Validations) {
+                validations.add("code", as: String.self, is: .count(3...5))
+            }
+        }
+
+        var validRequest = Request(collectedBody: Data(#"{"code":"ABC"}"#.utf8))
+        validRequest.headers.contentType = .json
+        let payload = try await validRequest.content.decode(Payload.self, validate: true)
+        #expect(payload == Payload(code: "ABC"))
+
+        var invalidRequest = Request(collectedBody: Data(#"{"code":"A"}"#.utf8))
+        invalidRequest.headers.contentType = .json
+        await #expect(throws: ValidationsError.self) {
+            _ = try await invalidRequest.content.decode(Payload.self, validate: true)
+        }
+
+        var skippedRequest = Request(collectedBody: Data(#"{"code":"A"}"#.utf8))
+        skippedRequest.headers.contentType = .json
+        let skipped = try await skippedRequest.content.decode(Payload.self, validate: false)
+        #expect(skipped == Payload(code: "A"))
+    }
+
+    @Test("Decode with explicit media type, custom decoder, and userInfo", .bug("https://github.com/vapor/vapor/issues/2673"))
+    func testDecodeWithMediaTypeAndCustomDecoderValidate() async throws {
+        struct CustomItem: Content, Validatable, Equatable {
+            static let customKey = CodingUserInfoKey(rawValue: "codes.vapor.test.customKey")!
+
+            var firstName: String
+            var marker: String?
+
+            enum CodingKeys: String, CodingKey {
+                case firstName
+            }
+
+            init(firstName: String, marker: String? = nil) {
+                self.firstName = firstName
+                self.marker = marker
+            }
+
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.firstName = try container.decode(String.self, forKey: .firstName)
+                self.marker = decoder.userInfo[Self.customKey] as? String
+            }
+
+            static func validations(_ validations: inout Validations) {
+                validations.add("firstName", as: String.self, is: .count(3...))
+            }
+        }
+
+        // Explicit media type (no Content-Type header set)
+        let explicitRequest = Request(collectedBody: Data(#"{"firstName":"Vapor"}"#.utf8))
+        let explicitItem = try await explicitRequest.content.decode(CustomItem.self, as: .json, validate: true)
+        #expect(explicitItem == CustomItem(firstName: "Vapor", marker: nil))
+
+        let invalidExplicitRequest = Request(collectedBody: Data(#"{"firstName":"V"}"#.utf8))
+        await #expect(throws: ValidationsError.self) {
+            _ = try await invalidExplicitRequest.content.decode(CustomItem.self, as: .json, validate: true)
+        }
+
+        // Custom JSONDecoder preserving keyDecodingStrategy and userInfo
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.userInfo[CustomItem.customKey] = "kept"
+
+        let customRequest = Request(collectedBody: Data(#"{"first_name":"Vapor"}"#.utf8))
+        let customItem = try await customRequest.content.decode(CustomItem.self, using: decoder, validate: true)
+        #expect(customItem == CustomItem(firstName: "Vapor", marker: "kept"))
+
+        let invalidCustomRequest = Request(collectedBody: Data(#"{"first_name":"V"}"#.utf8))
+        await #expect(throws: ValidationsError.self) {
+            _ = try await invalidCustomRequest.content.decode(CustomItem.self, using: decoder, validate: true)
+        }
+
+        // URL-encoded form decoding with validate: true
+        struct FormPayload: Content, Validatable, Equatable {
+            var username: String
+
+            static func validations(_ validations: inout Validations) {
+                validations.add("username", as: String.self, is: .count(4...))
+            }
+        }
+
+        var validForm = Request(collectedBody: Data("username=vapor".utf8))
+        validForm.headers.contentType = .urlEncodedForm
+        let formResult = try await validForm.content.decode(FormPayload.self, as: .urlEncodedForm, validate: true)
+        #expect(formResult == FormPayload(username: "vapor"))
+
+        var invalidForm = Request(collectedBody: Data("username=va".utf8))
+        invalidForm.headers.contentType = .urlEncodedForm
+        await #expect(throws: ValidationsError.self) {
+            _ = try await invalidForm.content.decode(FormPayload.self, as: .urlEncodedForm, validate: true)
+        }
+
+        #if Multipart
+        let boundary = "vapor-test-boundary"
+        let mediaType = HTTPMediaType(type: "multipart", subType: "form-data", parameters: ["boundary": boundary])
+        let validMultipartBody = "--\(boundary)\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nvapor\r\n--\(boundary)--\r\n"
+        var validMultipart = Request(collectedBody: Data(validMultipartBody.utf8))
+        validMultipart.headers.contentType = mediaType
+        let multipartResult = try await validMultipart.content.decode(FormPayload.self, as: .formData, validate: true)
+        #expect(multipartResult == FormPayload(username: "vapor"))
+
+        let invalidMultipartBody = "--\(boundary)\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nva\r\n--\(boundary)--\r\n"
+        var invalidMultipart = Request(collectedBody: Data(invalidMultipartBody.utf8))
+        invalidMultipart.headers.contentType = mediaType
+        await #expect(throws: ValidationsError.self) {
+            _ = try await invalidMultipart.content.decode(FormPayload.self, as: .formData, validate: true)
+        }
+        #endif
+    }
+
+    @Test("Decode URL query with opt-in validation", .bug("https://github.com/vapor/vapor/issues/2673"))
+    func testDecodeQueryValidateOption() throws {
+        struct SearchQuery: Content, Validatable, Equatable {
+            var term: String
+            var didRunAfterDecode: Bool?
+
+            static func validations(_ validations: inout Validations) {
+                validations.add("term", as: String.self, is: .count(3...))
+            }
+
+            mutating func afterDecode() throws {
+                self.didRunAfterDecode = true
+            }
+        }
+
+        struct RawQuery: Decodable, Validatable, Equatable {
+            var page: Int
+
+            static func validations(_ validations: inout Validations) {
+                validations.add("page", as: Int.self, is: .range(1...))
+            }
+        }
+
+        let validReq = Request(url: "/search?term=vapor&page=2")
+        #expect(try validReq.query.decode(SearchQuery.self, validate: true) == SearchQuery(term: "vapor", didRunAfterDecode: true))
+        #expect(try validReq.query.decode(RawQuery.self, validate: true) == RawQuery(page: 2))
+        #expect(
+            try validReq.query.decode(SearchQuery.self, using: URLEncodedFormDecoder(), validate: true)
+                == SearchQuery(term: "vapor", didRunAfterDecode: true)
+        )
+        #expect(try validReq.query.decode(RawQuery.self, using: URLEncodedFormDecoder(), validate: true) == RawQuery(page: 2))
+
+        let invalidReq = Request(url: "/search?term=va&page=0")
+        #expect(throws: ValidationsError.self) {
+            _ = try invalidReq.query.decode(SearchQuery.self, validate: true)
+        }
+        #expect(throws: ValidationsError.self) {
+            _ = try invalidReq.query.decode(RawQuery.self, validate: true)
+        }
+        #expect(throws: ValidationsError.self) {
+            _ = try invalidReq.query.decode(SearchQuery.self, using: URLEncodedFormDecoder(), validate: true)
+        }
+        #expect(throws: ValidationsError.self) {
+            _ = try invalidReq.query.decode(RawQuery.self, using: URLEncodedFormDecoder(), validate: true)
+        }
+        #expect(try invalidReq.query.decode(SearchQuery.self, validate: false) == SearchQuery(term: "va", didRunAfterDecode: true))
+        #expect(try invalidReq.query.decode(RawQuery.self, validate: false) == RawQuery(page: 0))
+    }
+
+    @Test(
+        "Decode streaming Request, Response, and ClientResponse bodies with opt-in validation",
+        .bug("https://github.com/vapor/vapor/issues/2673")
+    )
+    func testDecodeStreamingBodiesWithValidate() async throws {
+        struct Item: Content, Validatable, Equatable {
+            var name: String
+
+            static func validations(_ validations: inout Validations) {
+                validations.add("name", as: String.self, is: .count(3...))
+            }
+        }
+
+        // Streaming Request
+        try await withApp { app in
+            app.post("items") { req async throws -> String in
+                let item = try await req.content.decode(Item.self, validate: true)
+                return item.name
+            }
+
+            try await app.testing(.running) { client in
+                let okRes = try await client.post("/items") { req in
+                    req.headers.contentType = .json
+                    req.body = .init(data: Data(#"{"name":"Vapor"}"#.utf8))
+                }
+                #expect(okRes.status == .ok)
+                #expect(try await okRes.body.requireString() == "Vapor")
+
+                let badRes = try await client.post("/items") { req in
+                    req.headers.contentType = .json
+                    req.body = .init(data: Data(#"{"name":"v"}"#.utf8))
+                }
+                #expect(badRes.status == .badRequest)
+            }
+        }
+
+        // Response (buffered) and ClientResponse (streaming) bodies
+        let response = Response(
+            headers: [.contentType: "application/json"],
+            body: .init(data: Data(#"{"name":"Vapor"}"#.utf8))
+        )
+        let decodedResponse = try await response.content.decode(Item.self, validate: true)
+        #expect(decodedResponse == Item(name: "Vapor"))
+
+        let clientResponse = ClientResponse(
+            headers: [.contentType: "application/json"],
+            body: .init(stream: { writer in
+                try await writer.write(#"{"name":"#)
+                try await writer.write(#""Vapor"}"#)
+            })
+        )
+        let decodedClientResponse = try await clientResponse.content.decode(Item.self, validate: true)
+        #expect(decodedClientResponse == Item(name: "Vapor"))
+
+        let invalidClientResponse = ClientResponse(
+            headers: [.contentType: "application/json"],
+            body: .init(stream: { writer in
+                try await writer.write(#"{"name":"v"}"#)
+            })
+        )
+        await #expect(throws: ValidationsError.self) {
+            _ = try await invalidClientResponse.content.decode(Item.self, validate: true)
+        }
+    }
 }
 
 private func expect<T>(

@@ -43,6 +43,74 @@ extension URLQueryContainer {
         try self.decode(D.self, using: self.configuredDecoder())
     }
 
+    /// Parse and optionally validate a ``Decodable`` value from the container.
+    ///
+    /// When `validate` is `true`, ``Validatable`` validations run in the same decoder pass before
+    /// `D` is decoded.
+    ///
+    /// - Parameters:
+    ///   - decodable: The type to decode.
+    ///   - validate: Whether to run ``Validatable/validations(_:)`` before decoding.
+    public func decode<D: Decodable & Validatable>(_ decodable: D.Type, validate: Bool) throws -> D {
+        if validate {
+            return try self.decode(D.self, using: self.configuredDecoder(), validate: true)
+        }
+        return try self.decode(D.self)
+    }
+
+    /// Parse and optionally validate a ``Content`` object from the container.
+    ///
+    /// When `validate` is `true`, ``Validatable`` validations run in the same decoder pass before
+    /// `C` is decoded and before ``Content/afterDecode()`` is called.
+    ///
+    /// - Parameters:
+    ///   - content: The content type to decode.
+    ///   - validate: Whether to run ``Validatable/validations(_:)`` before decoding.
+    public func decode<C: Content & Validatable>(_ content: C.Type, validate: Bool) throws -> C {
+        if validate {
+            return try self.decode(C.self, using: self.configuredDecoder(), validate: true)
+        }
+        return try self.decode(C.self)
+    }
+
+    /// Parse and optionally validate a ``Decodable`` value from the container using the provided
+    /// ``URLQueryDecoder``.
+    ///
+    /// When `validate` is `true`, ``Validatable`` validations run in the same decoder pass before
+    /// `D` is decoded.
+    ///
+    /// - Parameters:
+    ///   - decodable: The type to decode.
+    ///   - decoder: The URL query decoder to use.
+    ///   - validate: Whether to run ``Validatable/validations(_:)`` before decoding.
+    public func decode<D: Decodable & Validatable>(_ decodable: D.Type, using decoder: any URLQueryDecoder, validate: Bool) throws -> D {
+        if validate {
+            return try self.decode(ValidatingDecodeExecutor<D>.self, using: decoder).result
+        }
+        return try self.decode(D.self, using: decoder)
+    }
+
+    /// Parse and optionally validate a ``Content`` object from the container using the provided
+    /// ``URLQueryDecoder``.
+    ///
+    /// When `validate` is `true`, ``Validatable`` validations run in the same decoder pass before
+    /// `C` is decoded and before ``Content/afterDecode()`` is called.
+    ///
+    /// - Parameters:
+    ///   - content: The content type to decode.
+    ///   - decoder: The URL query decoder to use.
+    ///   - validate: Whether to run ``Validatable/validations(_:)`` before decoding.
+    public func decode<C: Content & Validatable>(_ content: C.Type, using decoder: any URLQueryDecoder, validate: Bool) throws -> C {
+        var decoded: C
+        if validate {
+            decoded = try self.decode(ValidatingDecodeExecutor<C>.self, using: decoder).result
+        } else {
+            decoded = try self.decode(C.self, using: decoder)
+        }
+        try decoded.afterDecode()
+        return decoded
+    }
+
     // MARK: - Key path helpers
 
     /// Legacy alias for ``subscript(_:at:)-26w0c``.
