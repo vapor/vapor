@@ -49,6 +49,19 @@ struct RouteTests {
         }
     }
 
+    @Test("Slash in a path component is reachable")
+    func testSlashInPathComponent() async throws {
+        try await withApp { app in
+            app.get("te/st") { _ -> HTTPStatus in
+                .noContent
+            }
+            try await app.testing { client in
+                let response = try await client.get("/te/st")
+                #expect(response.status == .noContent)
+            }
+        }
+    }
+
     @Test("Test Parameter")
     func testParameter() async throws {
         try await withApp { app in

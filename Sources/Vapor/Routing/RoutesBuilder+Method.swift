@@ -164,7 +164,7 @@ extension RoutesBuilder {
         }
         let route = Route(
             method: method,
-            path: path,
+            path: expandSlashPathComponents(path),
             responder: responder,
             requestType: Request.self,
             responseType: Response.self,
@@ -172,5 +172,18 @@ extension RoutesBuilder {
         )
         self.add(route)
         return route
+    }
+}
+
+func expandSlashPathComponents(_ path: [PathComponent]) -> [PathComponent] {
+    path.flatMap { component -> [PathComponent] in
+        guard case .constant(let value) = component, value.contains("/") else {
+            return [component]
+        }
+        let parts = value.split(separator: "/", omittingEmptySubsequences: true)
+        guard !parts.isEmpty else {
+            return [component]
+        }
+        return parts.map { .constant(String($0)) }
     }
 }
