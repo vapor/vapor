@@ -30,7 +30,7 @@ extension RoutesBuilder {
     ///     - path: Array of group path components.
     /// - returns: Newly created `Router` wrapped in the path.
     public func grouped(_ path: [PathComponent]) -> any RoutesBuilder {
-        HTTPRoutesGroup(root: self, path: path)
+        HTTPRoutesGroup(root: self, path: expandSlashPathComponents(path))
     }
 
     /// Creates a new `Router` that will automatically prepend the supplied path components.
